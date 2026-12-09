@@ -1,0 +1,104 @@
+# StoreScope
+
+AI decisions for small businesses. Upload a sales CSV and StoreScope checks the data, **calculates every figure in code**, and turns the results into a to-do board. AI only explains verified numbers.
+
+All sample data in `data/` is made up.
+
+## Folder layout
+
+```
+storescope/
+├── index.html          page structure
+├── styles.css          look and feel
+├── i18n.js             English / Hindi switch for the fixed page text
+├── app.js              all logic: upload, cleaning, numbers, board, chat (English + Hindi text)
+├── netlify.toml        hosting settings and security headers
+├── README.md           this file
+├── SECURITY.md         security design and pre-launch checklist
+├── .gitignore          keeps secrets out of Git
+├── .env.example        names of the secrets (no real keys)
+├── fonts/              Hindi font saved locally (Noto Sans Devanagari, OFL licence)
+├── lib/                third-party code saved locally
+│   ├── papaparse.min.js
+│   ├── chart.umd.js
+│   └── SHA256SUMS.txt
+├── data/
+│   ├── sample_retail.csv
+│   └── sample_retail.js
+└── netlify/
+    └── functions/
+        └── chat.js     AI helper (holds the secret key)
+```
+
+Keep these names exactly. `index.html` and `netlify.toml` point to them, and Netlify is case-sensitive.
+
+## Run it on your computer (VS Code)
+
+1. In VS Code choose **File → Open Folder** and pick the `storescope` folder.
+2. Open the terminal (**Terminal → New Terminal**) and run:
+   ```
+   python -m http.server 8000
+   ```
+   (or `npx serve .` if you have Node)
+3. Open http://localhost:8000 and click **Try the sample shop**.
+
+The built-in questions in the chat work offline. To test the AI helper too:
+
+1. Copy `.env.example` to `.env` and paste your key (this file is ignored by Git).
+2. Run `npx netlify dev` and open the address it prints.
+
+## Put it online with Netlify (free)
+
+1. Push the folder to GitHub. Check `.env` is **not** included.
+2. In Netlify choose **Add new site → Import from Git** and pick the repo. No build command is needed.
+3. Get a free key from Google AI Studio. In Netlify go to **Site settings → Environment variables** and add `GEMINI_API_KEY`.
+4. Redeploy. The chat box now uses Gemini for questions the built-in answers cannot handle.
+
+Use made-up or anonymised data only. Free-tier data may be used by Google to improve its products. Free limits change, so check them in your account.
+
+## CSV format
+
+Required columns: `date`, `product`, `quantity`, `unit_price`.
+Optional: `unit_cost`, `stock_left`, `invoice_no`, `category`.
+Limits: CSV only, 5 MB and 10,000 rows per file. Several files can be merged or kept separate.
+
+## What is built (v0.5)
+
+- Upload CSV or Excel (.xlsx) with limits, merge-or-separate prompt for several files
+- Data check: standardises dates, merges product-name variants, removes duplicates, leaves out missing or invalid rows (never guesses), shows a score. Download the cleaned CSV or the list of left-out rows
+- Business types (retail, grocery, restaurant, pharmacy) change the stock rules and festival ideas
+- Numbers, charts, insights with "Show your work" (steps, source file, columns and dates), to-do board, owner notes box
+- Festival ideas with shelf advice from your own stock (dates are approximate)
+- Orders: supplier order list you can edit, copy, send on WhatsApp or download
+- Khata: who owes what, overdue, partial payments, UPI QR and reminder messages (saved on the device only)
+- Messages: WhatsApp drafts, with an AI suggestion you approve before it is used
+- Feedback: upload reviews, counted into themes and mood by code
+- Market: live weather, news headlines and (optional) mandi prices through `netlify/functions/market.js`
+- Print / PDF weekly report, dark mode, English / simple Hindi, offline mode (service worker)
+- Chat helper limited to the uploaded data; robot helper and cursor glow (switch off with reduced-motion)
+- Security headers, hardened server functions, safe display of file contents (see `SECURITY.md`)
+
+## Samples to upload
+
+`data/sample_retail.csv`, `data/sample_retail.xlsx` and `data/sample_feedback.csv` are made-up files you can download from the site and upload yourself.
+
+## Optional keys (Netlify environment variables)
+
+- `GEMINI_API_KEY` (chat, message suggestions), `GEMINI_MODEL` (optional)
+- `GROQ_API_KEY` and `OPENROUTER_API_KEY` (optional extra AI providers). With several keys the questions are spread across them and it switches to the next one if one is busy or slow. Use one key per provider, from your own account, and check each provider's free limits and terms
+- `DATA_GOV_API_KEY` (optional, mandi prices for grocery and restaurant)
+
+## Not built yet
+
+Login and add member (Supabase), GST number field, voice input, preview-and-approve for uncertain data fixes, predictive estimates, a real payment gateway.
+
+## What is new in v0.6
+- **Login and team (Supabase, optional).** Create an account, save the shop profile online, add team members by email. Sales files and khata never leave the device. Switch it on by filling in `config.js` (see `DEPLOY.md`, step 4). The database rules are in `supabase/schema.sql`.
+- **My shop page** with a GST number field. The GSTIN is checked for the right pattern, state code and check letter (it cannot confirm registration). It prints on the weekly report.
+- **Approve-the-fixes screen.** Before an uploaded file is used, the owner sees the safe fixes, the rows that will be left out and why, and approves or cancels.
+- **Next 7 days estimate** on the Numbers tab, clearly labelled as an estimate with a range and the working shown.
+- **"What do you want to learn?"** on the Feedback tab: ask a question and get matching counts and quotes.
+- **Ask by voice** (Chrome and Edge): a microphone button in the chat, in English or Hindi.
+- **Approve-first assistant** ("Today's plan" on the first tab): AI or simple rules pick from a fixed list of actions (supplier order list, khata reminder, start a to-do). Nothing is sent or changed until the owner taps Approve.
+
+Still not built: a real payment gateway (needs a merchant account), syncing sales data or khata to the cloud, and live-tested AI and market results (test these on your deployed site).
