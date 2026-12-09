@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StoreScope · Your sales sheet, turned into a to-do list</title>
+  <meta name="color-scheme" content="light dark">
+  <script src="theme.js"></script>
+  <meta name="description" content="Upload your sales file. StoreScope checks the data, calculates the numbers in code and tells a shop owner what to do next.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="alternate icon" href="favicon.ico">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#0F5C4D">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Living background: ledger dots, soft colour glows and slowly turning rangoli -->
+  <div class="bg-art" aria-hidden="true">
+    <svg class="rangoli r1" viewBox="-100 -100 200 200">
+      <defs>
+        <path id="petal" d="M0 -30 C 12 -44 12 -66 0 -78 C -12 -66 -12 -44 0 -30Z"/>
+        <circle id="dot" cx="0" cy="-92" r="3"/>
+      </defs>
+      <g class="rg-a"><use href="#petal" transform="rotate(0)"/><use href="#petal" transform="rotate(30)"/><use href="#petal" transform="rotate(60)"/><use href="#petal" transform="rotate(90)"/><use href="#petal" transform="rotate(120)"/><use href="#petal" transform="rotate(150)"/><use href="#petal" transform="rotate(180)"/><use href="#petal" transform="rotate(210)"/><use href="#petal" transform="rotate(240)"/><use href="#petal" transform="rotate(270)"/><use href="#petal" transform="rotate(300)"/><use href="#petal" transform="rotate(330)"/></g>
+      <g class="rg-b"><use href="#dot" transform="rotate(0)"/><use href="#dot" transform="rotate(15)"/><use href="#dot" transform="rotate(30)"/><use href="#dot" transform="rotate(45)"/><use href="#dot" transform="rotate(60)"/><use href="#dot" transform="rotate(75)"/><use href="#dot" transform="rotate(90)"/><use href="#dot" transform="rotate(105)"/><use href="#dot" transform="rotate(120)"/><use href="#dot" transform="rotate(135)"/><use href="#dot" transform="rotate(150)"/><use href="#dot" transform="rotate(165)"/><use href="#dot" transform="rotate(180)"/><use href="#dot" transform="rotate(195)"/><use href="#dot" transform="rotate(210)"/><use href="#dot" transform="rotate(225)"/><use href="#dot" transform="rotate(240)"/><use href="#dot" transform="rotate(255)"/><use href="#dot" transform="rotate(270)"/><use href="#dot" transform="rotate(285)"/><use href="#dot" transform="rotate(300)"/><use href="#dot" transform="rotate(315)"/><use href="#dot" transform="rotate(330)"/><use href="#dot" transform="rotate(345)"/></g>
+      <circle r="24" class="rg-c"/><circle r="9" class="rg-d"/>
+    </svg>
+    <svg class="rangoli r2" viewBox="-100 -100 200 200"><use href="#petal"/><g><use href="#petal" transform="rotate(45)"/><use href="#petal" transform="rotate(90)"/><use href="#petal" transform="rotate(135)"/><use href="#petal" transform="rotate(180)"/><use href="#petal" transform="rotate(225)"/><use href="#petal" transform="rotate(270)"/><use href="#petal" transform="rotate(315)"/></g><circle r="20" class="rg-c"/></svg>
+  </div>
+
+  <div class="shopfront">
+    <header class="top">
+      <a class="brand" href="./" aria-label="StoreScope home">
+        <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="#FFF6E0" stroke="#0F5C4D" stroke-width="3"/><rect x="10" y="17" width="3" height="5" rx="1" fill="#E8782A"/><rect x="15" y="12" width="3" height="10" rx="1" fill="#0F5C4D"/><rect x="20" y="15" width="3" height="7" rx="1" fill="#F2A93B"/><path d="M26 26l-4-4" stroke="#0F5C4D" stroke-width="3" stroke-linecap="round"/></svg>
+        <span>StoreScope</span>
+      </a>
+      <nav id="tabs" class="tabs" hidden aria-label="Sections">
+        <button class="tab is-on" data-tab="week"><span class="ti">✦</span> <span data-i18n="tab_week">This week</span></button>
+        <button class="tab" data-tab="numbers"><span class="ti">₹</span> <span data-i18n="tab_numbers">Numbers</span></button>
+        <button class="tab" data-tab="health"><span class="ti">✓</span> <span data-i18n="tab_health">Data check</span></button>
+        <button class="tab" data-tab="orders"><span class="ti">📦</span> <span data-i18n="tab_orders">Orders</span></button>
+        <button class="tab" data-tab="khata"><span class="ti">📒</span> <span data-i18n="tab_khata">Khata</span></button>
+        <button class="tab" data-tab="messages"><span class="ti">💬</span> <span data-i18n="tab_messages">Messages</span></button>
+        <button class="tab" data-tab="feedback"><span class="ti">⭐</span> <span data-i18n="tab_feedback">Feedback</span></button>
+        <button class="tab" data-tab="market"><span class="ti">📈</span> <span data-i18n="tab_market">Market</span></button>
+        <button class="tab" data-tab="profile"><span class="ti">🏪</span> <span data-i18n="tab_profile">My shop</span></button>
+      </nav>
+      <div class="top-actions">
+        <div class="langbtn" role="group" aria-label="Language / भाषा"><button type="button" id="langEn" data-lang="en" aria-pressed="true">English</button><button type="button" id="langHi" data-lang="hi" aria-pressed="false" lang="hi">हिन्दी</button></div>
+        <select id="bizType" aria-label="Business type" data-i18n-attr="aria-label:biztype"></select>
+        <button type="button" id="themeBtn" class="iconbtn" aria-label="Switch dark / light mode" data-i18n-attr="aria-label:theme,title:theme" title="Switch dark / light mode">🌙</button>
+        <button type="button" id="accountBtn" class="btn btn-ghost" hidden>Sign in</button>
+        <select id="datasetSelect" aria-label="Dataset" data-i18n-attr="aria-label:dataset" hidden></select>
+        <button id="printBtn" class="btn btn-ghost" data-i18n="print" hidden>Print / PDF</button>
+        <button id="uploadBtnTop" class="btn btn-ghost" data-i18n="upload_new" hidden>Upload new file</button>
+      </div>
+    </header>
+    <svg class="awning" viewBox="0 0 1600 36" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+      <defs>
+        <pattern id="awn" width="80" height="36" patternUnits="userSpaceOnUse">
+          <rect x="0" y="0" width="40" height="16" fill="#0F5C4D"/><rect x="40" y="0" width="40" height="16" fill="#FFF6E0"/>
+          <path d="M0 16a20 20 0 0 0 40 0z" fill="#0F5C4D"/><path d="M40 16a20 20 0 0 0 40 0z" fill="#FFF6E0" stroke="#E6D3A8" stroke-width="1.5"/>
+        </pattern>
+      </defs>
+      <rect width="1600" height="36" fill="url(#awn)"/>
+    </svg>
+  </div>
+
+  <main>
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <!-- Welcome -->
+    <section id="welcome" class="welcome">
+      <div class="hero">
+        <p class="eyebrow"><span class="dotty"></span> <span data-i18n="eyebrow">AI decisions for small businesses</span></p>
+        <h1 data-i18n-html="h1">Turn your sales sheet into a <span class="mark">to-do list</span> for the week.</h1>
+        <p class="lede" data-i18n-html="lede">Upload your sales file. StoreScope checks it for mistakes and tells you <b>what to restock</b>, <b>what is slowing down</b> and <b>what to get ready for</b>. Every number is calculated exactly by code, then AI explains it in plain words and suggests your next move, so you can trust it and act fast.</p>
+
+        <div class="steps" aria-label="How it works" data-i18n-attr="aria-label:howitworks">
+          <div class="step"><span class="n">1</span><b data-i18n="s1b">Upload</b><small data-i18n="s1s">your sales CSV</small></div>
+          <span class="join" aria-hidden="true">→</span>
+          <div class="step"><span class="n">2</span><b data-i18n="s2b">We check</b><small data-i18n="s2s">and fix the mess</small></div>
+          <span class="join" aria-hidden="true">→</span>
+          <div class="step"><span class="n">3</span><b data-i18n="s3b">You act</b><small data-i18n="s3s">on a short list</small></div>
+        </div>
+
+        <div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose CSV files or drop them here" data-i18n-attr="aria-label:drop_aria">
+          <span class="ribbon" data-i18n="ribbon">Start here</span>
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0F5C4D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+          <p class="drop-t" data-i18n-html="drop_t"><strong>Drop your sales CSV or Excel file here</strong> or click to choose</p>
+          <p class="small" data-i18n-html="drop_s">Needs <code>date</code> · <code>product</code> · <code>quantity</code> · <code>unit_price</code>. Up to 5 MB or 10,000 rows. CSV or Excel (.xlsx). You can add several files.</p>
+          <input id="fileInput" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
+        </div>
+
+        <div class="cta-row">
+          <button id="sampleBtn" class="btn btn-primary" data-i18n="sample_btn">Try the sample shop →</button>
+          <a class="btn btn-ghost" href="data/sample_retail.csv" download data-i18n="sample_csv">Get the sample CSV</a>
+          <a class="btn btn-ghost" href="data/sample_retail.xlsx" download data-i18n="sample_xlsx">Get the sample Excel</a>
+        </div>
+        <p class="small privacy" data-i18n="privacy">🔒 Your file is read inside your browser. If you ask the helper a question, only summary figures (never your raw file) are sent. The sample shop is made up.</p>
+      </div>
+
+      <aside class="scene" aria-hidden="true">
+        <svg viewBox="0 0 560 450" class="scene-svg">
+          <!-- sign -->
+          <g class="sway">
+            <line x1="215" y1="40" x2="215" y2="92" stroke="#8A6A3B" stroke-width="3"/><line x1="345" y1="40" x2="345" y2="92" stroke="#8A6A3B" stroke-width="3"/>
+            <rect x="150" y="14" width="260" height="62" rx="14" fill="#0F5C4D"/>
+            <rect x="158" y="22" width="244" height="46" rx="9" fill="none" stroke="#F2A93B" stroke-width="2" stroke-dasharray="3 5"/>
+            <text x="280" y="55" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="27" fill="#FFF6E0">StoreScope</text>
+          </g>
+          <!-- wall -->
+          <rect x="40" y="130" width="480" height="270" rx="16" fill="#FFF3D6" stroke="#E3CFA3" stroke-width="2"/>
+          <!-- awning -->
+          <g>
+            <rect x="30" y="92" width="50" height="34" fill="#0F5C4D"/><rect x="80" y="92" width="50" height="34" fill="#FFF6E0"/><rect x="130" y="92" width="50" height="34" fill="#0F5C4D"/><rect x="180" y="92" width="50" height="34" fill="#FFF6E0"/><rect x="230" y="92" width="50" height="34" fill="#0F5C4D"/><rect x="280" y="92" width="50" height="34" fill="#FFF6E0"/><rect x="330" y="92" width="50" height="34" fill="#0F5C4D"/><rect x="380" y="92" width="50" height="34" fill="#FFF6E0"/><rect x="430" y="92" width="50" height="34" fill="#0F5C4D"/><rect x="480" y="92" width="50" height="34" fill="#FFF6E0"/>
+            <path d="M30 126a25 25 0 0 0 50 0zM130 126a25 25 0 0 0 50 0zM230 126a25 25 0 0 0 50 0zM330 126a25 25 0 0 0 50 0zM430 126a25 25 0 0 0 50 0z" fill="#0F5C4D"/>
+            <path d="M80 126a25 25 0 0 0 50 0zM180 126a25 25 0 0 0 50 0zM280 126a25 25 0 0 0 50 0zM380 126a25 25 0 0 0 50 0zM480 126a25 25 0 0 0 50 0z" fill="#FFF6E0" stroke="#E6D3A8" stroke-width="1.5"/>
+          </g>
+          <!-- shelves -->
+          <rect x="64" y="170" width="300" height="205" rx="12" fill="#FFFDF7" stroke="#E3CFA3" stroke-width="2"/>
+          <rect x="64" y="250" width="300" height="9" fill="#C9A56B"/><rect x="64" y="330" width="300" height="9" fill="#C9A56B"/>
+          <!-- shelf 1 items -->
+          <rect x="84" y="206" width="34" height="44" rx="7" fill="#0F5C4D"/><rect x="88" y="198" width="26" height="9" rx="3" fill="#F2A93B"/>
+          <rect x="128" y="218" width="48" height="32" rx="4" fill="#F2A93B"/><path d="M128 230h48" stroke="#E8782A" stroke-width="3"/>
+          <rect x="188" y="192" width="24" height="58" rx="9" fill="#D9486A"/><rect x="194" y="184" width="12" height="10" rx="3" fill="#8A2B45"/>
+          <rect x="224" y="214" width="14" height="36" rx="2" fill="#17806A"/><rect x="240" y="208" width="14" height="42" rx="2" fill="#E8782A"/><rect x="256" y="220" width="14" height="30" rx="2" fill="#F2A93B"/>
+          <circle cx="302" cy="233" r="17" fill="#FFE1A8" stroke="#E8782A" stroke-width="3"/><path d="M302 220v26M289 233h26" stroke="#E8782A" stroke-width="2"/>
+          <rect x="330" y="224" width="22" height="26" rx="4" fill="#BFE3DA" stroke="#17806A" stroke-width="2"/>
+          <!-- shelf 2 items -->
+          <rect x="80" y="288" width="60" height="42" rx="6" fill="#E8782A"/><path d="M80 300h60" stroke="#FFF6E0" stroke-width="3"/>
+          <circle cx="172" cy="312" r="18" fill="#F2A93B"/><circle cx="172" cy="312" r="8" fill="#FFF6E0"/>
+          <circle cx="214" cy="312" r="18" fill="#17806A"/><circle cx="214" cy="312" r="8" fill="#FFF6E0"/>
+          <rect x="248" y="284" width="44" height="46" rx="6" fill="#D9486A"/><path d="M248 296h44" stroke="#FFF6E0" stroke-width="3"/>
+          <rect x="302" y="298" width="52" height="32" rx="5" fill="#0F5C4D"/>
+          <!-- bottom shelf -->
+          <rect x="84" y="352" width="46" height="20" rx="4" fill="#F2A93B"/><rect x="136" y="352" width="46" height="20" rx="4" fill="#17806A"/><rect x="188" y="352" width="46" height="20" rx="4" fill="#D9486A"/><rect x="240" y="352" width="46" height="20" rx="4" fill="#E8782A"/>
+          <!-- magnifier -->
+          <g class="lens">
+            <line x1="468" y1="322" x2="522" y2="384" stroke="#0F5C4D" stroke-width="18" stroke-linecap="round"/>
+            <circle cx="410" cy="258" r="82" fill="#FFFFFF" fill-opacity=".92" stroke="#0F5C4D" stroke-width="13"/>
+            <g>
+              <rect x="364" y="262" width="20" height="30" rx="4" fill="#F2A93B"/><rect x="392" y="240" width="20" height="52" rx="4" fill="#17806A"/><rect x="420" y="250" width="20" height="42" rx="4" fill="#E8782A"/><rect x="448" y="222" width="20" height="70" rx="4" fill="#0F5C4D"/>
+              <path d="M368 252L398 228L426 238L462 204" fill="none" stroke="#D9486A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M450 202h14v14" fill="none" stroke="#D9486A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              <line x1="358" y1="294" x2="474" y2="294" stroke="#C9B98F" stroke-width="3"/>
+            </g>
+            <path d="M356 220a62 62 0 0 1 36-36" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".9"/>
+          </g>
+          <!-- price tag -->
+          <g class="tagswing" transform="translate(470 150) rotate(14)">
+            <path d="M0 0h54l14 16-14 16H0z" fill="#F2A93B" stroke="#C2452D" stroke-width="2.5"/><circle cx="54" cy="16" r="4" fill="#FFF6E0"/>
+            <text x="22" y="24" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="20" fill="#7A2616">₹</text>
+          </g>
+          <!-- sparkles -->
+          <g fill="#F2A93B"><path class="spark s1" d="M120 150l5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/><path class="spark s2" d="M520 250l4 9 9 4-9 4-4 9-4-9-9-4 9-4z"/><path class="spark s3" d="M60 420l4 9 9 4-9 4-4 9-4-9-9-4 9-4z"/></g>
+          <!-- counter -->
+          <rect x="30" y="398" width="500" height="34" rx="10" fill="#0F5C4D"/><rect x="30" y="398" width="500" height="8" rx="4" fill="#17806A"/>
+        </svg>
+        <p class="hand scene-note" data-i18n-html="scene_note">"What should I restock?"<br>"What is not selling?"</p>
+      </aside>
+
+    <section id="why" class="why" aria-labelledby="whyH">
+      <h2 id="whyH" data-i18n="why_h">Why StoreScope is different</h2>
+      <div class="grid g4">
+        <article class="card"><h4 data-i18n="why1h">It shows its work</h4><p data-i18n="why1">Tap "Show your work" on any number to see the exact steps, the file it came from and the dates it covers.</p></article>
+        <article class="card"><h4 data-i18n="why2h">It cleans without guessing</h4><p data-i18n="why2">Messy dates and spellings are fixed safely. Anything unclear is left out and listed, never invented.</p></article>
+        <article class="card"><h4 data-i18n="why3h">Made for Indian shops</h4><p data-i18n="why3">Rupees, festival ideas, Hindi, khata with UPI, WhatsApp drafts and supplier order lists, all in one place.</p></article>
+        <article class="card"><h4 data-i18n="why4h">Your data stays with you</h4><p data-i18n="why4">Your sales file is read inside your browser, and the app keeps working even without internet.</p></article>
+      </div>
+    </section>
+    </section>
+
+    <!-- App -->
+    <section id="app" hidden>
+      <div class="titlebar">
+        <div>
+          <p class="hand kicker" data-i18n="kicker">your shop at a glance</p>
+          <h2 id="bizTitle">Retail shop</h2>
+          <p id="bizSub" class="small"></p>
+        </div>
+        <span class="titlebar-r"><button type="button" id="listenBtn" class="btn btn-ghost btn-sm">🔊 Listen</button> <span class="sign-badge" id="badgeCode"><i></i> <span data-i18n="badge">Numbers worked out by code</span></span></span>
+      </div>
+
+      <div id="panel-week" class="panel"></div>
+      <div id="panel-numbers" class="panel" hidden></div>
+      <div id="panel-health" class="panel" hidden></div>
+      <div id="panel-orders" class="panel" hidden></div>
+      <div id="panel-khata" class="panel" hidden></div>
+      <div id="panel-messages" class="panel" hidden></div>
+      <div id="panel-feedback" class="panel" hidden></div>
+      <div id="panel-market" class="panel" hidden></div>
+      <div id="panel-profile" class="panel" hidden></div>
+    </section>
+  </main>
+
+  <!-- Chat -->
+  <button id="chatFab" class="fab mascot" aria-expanded="false" aria-controls="chat" hidden>
+    <span id="mascotBubble" class="bubble" role="note"><span data-i18n="bubble">Need a quick summary? Ask me anything!</span></span>
+    <svg class="bot" viewBox="0 0 100 100" aria-hidden="true">
+      <line x1="50" y1="8" x2="50" y2="20" stroke="#0F5C4D" stroke-width="3" stroke-linecap="round"/><circle class="ant" cx="50" cy="7" r="5" fill="#F2A93B"/>
+      <rect x="12" y="20" width="76" height="62" rx="26" fill="#FFF6E0" stroke="#0F5C4D" stroke-width="4"/>
+      <rect x="22" y="31" width="56" height="34" rx="17" fill="#0F5C4D"/>
+      <g class="eye" transform="translate(37 48)"><ellipse rx="9" ry="10" fill="#fff"/><circle class="pupil" r="4.6" fill="#1F2A28"/><circle class="shine" cx="-1.5" cy="-2.2" r="1.5" fill="#fff"/></g>
+      <g class="eye" transform="translate(63 48)"><ellipse rx="9" ry="10" fill="#fff"/><circle class="pupil" r="4.6" fill="#1F2A28"/><circle class="shine" cx="-1.5" cy="-2.2" r="1.5" fill="#fff"/></g>
+      <circle cx="27" cy="63" r="4.2" fill="#D9486A" opacity=".55"/><circle cx="73" cy="63" r="4.2" fill="#D9486A" opacity=".55"/>
+      <path d="M43 69q7 6 14 0" fill="none" stroke="#FFF6E0" stroke-width="2.6" stroke-linecap="round"/>
+      <rect x="4" y="44" width="8" height="16" rx="4" fill="#F2A93B"/><rect x="88" y="44" width="8" height="16" rx="4" fill="#F2A93B"/>
+    </svg>
+    <span class="fab-label" data-i18n="chat_title">Ask StoreScope</span>
+  </button>
+  <aside id="chat" class="chat" hidden aria-label="Ask StoreScope" data-i18n-attr="aria-label:chat_title">
+    <div class="chat-head"><strong data-i18n="chat_title">Ask StoreScope</strong><span class="small-w" data-i18n="chat_sub">answers from your data only</span><button id="chatClose" class="x" aria-label="Close chat" data-i18n-attr="aria-label:chat_close">×</button></div>
+    <div id="chatLog" class="chat-log" aria-live="polite"></div>
+    <div id="chatSuggest" class="suggest"></div>
+    <form id="chatForm" class="chat-form" autocomplete="off">
+      <input id="chatInput" type="text" maxlength="300" placeholder="Ask about your sales, stock or profit…" aria-label="Your question" data-i18n-attr="placeholder:chat_ph,aria-label:chat_q">
+      <button class="btn btn-ghost micbtn" type="button" id="micBtn" aria-label="Speak your question" aria-pressed="false" hidden>🎤</button>
+      <button class="btn btn-primary" type="submit" data-i18n="send">Send</button>
+    </form>
+    <p class="small chat-note" data-i18n="chat_note">Ideas to try, backed by your numbers.</p>
+  </aside>
+
+  <dialog id="mergeDialog">
+    <form method="dialog">
+      <h3 data-i18n="m_h">You added more than one file</h3>
+      <p id="mergeFiles" class="small"></p>
+      <p data-i18n-html="m_p">Should we <strong>merge</strong> them into one set of numbers, or keep them <strong>separate</strong>?</p>
+      <div class="dlg-actions">
+        <button class="btn btn-primary" value="merge" data-i18n="m_merge">Merge them</button>
+        <button class="btn btn-ghost" value="separate" data-i18n="m_sep">Keep separate</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="reviewDialog" class="wide" aria-labelledby="reviewTitle">
+    <form method="dialog">
+      <h3 id="reviewTitle">Check the fixes before we use this file</h3>
+      <div id="reviewBody"></div>
+      <div class="dlg-actions">
+        <button class="btn btn-primary" value="approve" id="reviewOk">Approve and continue</button>
+        <button class="btn btn-ghost" value="cancel" id="reviewNo">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="authDialog" aria-labelledby="authTitle">
+    <h3 id="authTitle">Sign in</h3>
+    <form id="authForm" autocomplete="on">
+      <label class="field"><span>Email</span><input id="authEmail" type="email" maxlength="120" autocomplete="email" required></label>
+      <label class="field"><span>Password (8+ characters)</span><input id="authPass" type="password" minlength="8" maxlength="72" autocomplete="current-password" required></label>
+      <p id="authMsg" class="authmsg" role="status" hidden></p>
+      <div class="dlg-actions"><button class="btn btn-primary" type="submit" id="authSubmit">Sign in</button></div>
+      <p class="small"><button type="button" class="linkbtn" id="authSwitch">New here? Create an account</button> · <button type="button" class="linkbtn" id="authForgot">Forgot password?</button></p>
+    </form>
+    <div id="authSigned" hidden><p class="small">Signed in as</p><p><strong id="authWho"></strong></p><div class="dlg-actions"><button class="btn btn-ghost" type="button" id="authOut">Sign out</button></div></div>
+    <p class="small" id="authNote"></p>
+    <div class="dlg-actions"><button class="btn btn-ghost" type="button" id="authClose">Close</button></div>
+  </dialog>
+
+  <footer class="foot small"><span data-i18n="foot">Built to help your shop grow, one clear step at a time. StoreScope shows ideas backed by your own numbers, and you stay in charge of every decision. The sample shop is made up.</span> <button id="clearBtn" type="button" class="linkbtn" data-i18n="clear">Reset my saved work on this device</button></footer>
+  <div id="printReport" class="printonly" aria-hidden="true"></div>
+
+  <script src="lib/papaparse.min.js"></script>
+  <script src="lib/chart.umd.js"></script>
+  <script src="lib/read-excel-file.min.js"></script>
+  <script src="lib/qrcode.js"></script>
+  <script src="lib/supabase.js"></script>
+  <script src="config.js"></script>
+  <script src="data/sample_retail.js"></script>
+  <script src="i18n.js"></script>
+  <script src="fx.js"></script>
+  <script src="auth.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
