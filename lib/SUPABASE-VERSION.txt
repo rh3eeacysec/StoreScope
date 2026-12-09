@@ -1,0 +1,1 @@
+MIT license: https://github.com/supabase/supabase-js (v2.120.0)
