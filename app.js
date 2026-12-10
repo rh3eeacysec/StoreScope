@@ -451,6 +451,7 @@
   const dname = (d) => (d.sample ? T('Sample shop (made-up data)', 'नमूना दुकान (बनावटी डेटा)') : d.merged ? T(d.merged + ' files merged', d.merged + ' फ़ाइलें जोड़ी गईं') : d.name);
 
   async function handleFiles(files) {
+    if (window.SSAuth && window.SSAuth.needLogin()) { window.SSAuth.openDialog(T('Please sign in to analyse your own file. The sample shop works without signing in.', 'अपनी फ़ाइल जाँचने के लिए साइन इन करें। नमूना दुकान बिना साइन इन चलती है।')); return; }
     clearError();
     const parsed = [];
     for (const f of Array.from(files)) {
@@ -1000,6 +1001,8 @@
           if (!res.ok) throw new Error('x');
           const j = await res.json(); const t = String(j.answer || '').slice(0, 700);
           if (!t) throw new Error('x');
+          const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+          if (norm(t) === norm(ta.value)) { box.innerHTML = '<p class="hint">' + T('AI read it and thinks your message is already good, so nothing to change.', 'AI ने पढ़ा और कहा आपका संदेश पहले से ठीक है, बदलने की ज़रूरत नहीं।') + '</p>'; return; }
           box.innerHTML = '<div class="quote"><span class="small">' + T('AI suggestion (not applied yet):', 'AI का सुझाव (अभी लागू नहीं):') + '</span><br><span class="aitext">' + esc(t) + '</span></div><div class="btnrow"><button type="button" class="btn btn-primary btn-sm" data-act="use">' + T('Use this', 'यह इस्तेमाल करें') + '</button><button type="button" class="btn btn-ghost btn-sm" data-act="drop">' + T('Keep mine', 'मेरा ही रखें') + '</button></div>';
         } catch (err) { box.innerHTML = '<p class="hint">' + T('AI is not available right now. Your draft is unchanged.', 'AI अभी उपलब्ध नहीं है। आपका ड्राफ़्ट वैसा ही है।') + '</p>'; }
       }
@@ -1557,8 +1560,8 @@
 
   /* ---------------- wiring ---------------- */
   const drop = $('#drop'), fileInput = $('#fileInput');
-  drop.addEventListener('click', () => fileInput.click());
-  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+  drop.addEventListener('click', () => { if (window.SSAuth && window.SSAuth.needLogin()) return window.SSAuth.openDialog(T('Please sign in to analyse your own file. The sample shop works without signing in.', 'अपनी फ़ाइल जाँचने के लिए साइन इन करें। नमूना दुकान बिना साइन इन चलती है।')); fileInput.click(); });
+  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); drop.click(); } });
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', (e) => { if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
