@@ -423,3 +423,9 @@ html[data-theme="dark"] .fixlist strong.low{color:#FF9D8A}
 @keyframes micpulse{50%{box-shadow:0 0 0 6px rgba(217,72,106,.25)}}
 @media (prefers-reduced-motion:reduce){.micbtn.rec{animation:none}}
 .chat-form{gap:6px}
+
+/* v0.7 login wall */
+html.needlogin body:not(.unlocked) main, body.locked main, body.locked .foot, body.locked .hero { visibility: hidden; }
+#authDialog::backdrop { background: rgba(14,60,50,.55); backdrop-filter: blur(6px); }
+#accountBtn { white-space: nowrap; }
+@media (max-width: 560px) { #accountBtn { order: -1; } }
