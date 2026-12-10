@@ -74,9 +74,11 @@ Not claimed: the app is not independently audited or penetration tested.
 | Database | Row-level security on both tables. Only the owner can change the shop or the team. A team member counts only after confirming the invited email. Max 10 members. Field formats are enforced by database checks. |
 | Passwords | Handled entirely by Supabase Auth (hashed there). StoreScope never sees or stores them. Client check: 8 to 72 characters. |
 | Sessions | Kept by the Supabase library in browser storage and refreshed automatically. Sign out clears them. |
-| AI endpoint | Optional `REQUIRE_LOGIN=true` verifies the user's token with Supabase before any AI call (cached 60 seconds). |
+| Login wall (v0.7) | With `REQUIRE_LOGIN: true` in `config.js`, the page opens on a sign-in screen that cannot be dismissed. This is a screen in the browser, so it is a user-experience gate and not real protection by itself: the real protections are the server check below (AI quota) and database row-level security (stored data). Sales files never leave the device either way. |
+| AI endpoint | `REQUIRE_LOGIN=true` in Netlify verifies the user's token with Supabase before any AI call (cached 60 seconds). |
 | Assistant | The server accepts only 3 action kinds and up to 12 candidates with strict id and length checks, builds the prompt itself, and returns only plan items that match a real candidate. Customer names are never sent to the AI. The browser also re-checks every id. Actions run only after the owner taps Approve, and WhatsApp messages are never sent automatically. |
 | Voice | Uses the browser's own speech service (audio may be processed by Google or Microsoft, which the chat tells the user). The microphone permission is limited to this site (`microphone=(self)`). Nothing is recorded or stored by StoreScope. |
+| Paid fallback | OpenAI is paid and is tried only after the free providers fail. Set a spend limit in the OpenAI dashboard. |
 | CSP | `connect-src` now also allows `https://*.supabase.co`. Everything else is unchanged. |
 
 Known gaps: rate limits are per warm function instance; khata and sales data are stored unencrypted in the browser on that device; no independent penetration test has been done.
