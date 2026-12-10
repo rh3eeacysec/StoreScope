@@ -6,5 +6,6 @@
    Leave both empty to run StoreScope without login (everything still works on the device). */
 window.STORESCOPE_CONFIG = {
   SUPABASE_URL: 'https://ihkqqnysbacryolpbpgg.supabase.co',
-  SUPABASE_ANON_KEY: 'sb_publishable_XP9_7E6h8VoIo-t_825BdQ_w63sRYRE'
+  SUPABASE_ANON_KEY: 'sb_publishable_XP9_7E6h8VoIo-t_825BdQ_w63sRYRE',
+   REQUIRE_LOGIN: true 
 };
