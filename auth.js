@@ -75,14 +75,17 @@
   /* ---------- account dialog + header button ---------- */
   let mode = 'in';
   const required = enabled && cfg.REQUIRE_LOGIN !== false;
-  if (required) document.documentElement.classList.add('needlogin');
+  // Guests may try the sample shop. Analysing their own file needs sign-in.
   function gate() {
-    const locked = required && !session;
-    document.body.classList.toggle('locked', locked);
-    document.body.classList.toggle('unlocked', !locked);
+    const need = required && !session;
+    document.body.classList.toggle('needlogin', need);
+    const w = $('#welcomeSignIn'); if (w) { w.hidden = !need; w.textContent = tr('Sign in to use your own file', 'अपनी फ़ाइल के लिए साइन इन करें'); }
+    const n = $('#dropLock'); if (n) { n.hidden = !need; n.textContent = tr('🔒 Sign in first to analyse your own file. The sample shop is free to try.', '🔒 अपनी फ़ाइल जाँचने के लिए पहले साइन इन करें। नमूना दुकान बिना साइन इन आज़माएँ।'); }
+  }
+  function openDialog(msg) {
     const d = $('#authDialog'); if (!d) return;
-    const c = $('#authClose'); if (c) c.hidden = required && !session;
-    if (locked && !d.open && typeof d.showModal === 'function') { try { d.showModal(); } catch (e) { /* ignore */ } }
+    if (typeof d.showModal === 'function' && !d.open) { try { d.showModal(); } catch (e) { /* ignore */ } }
+    const m = $('#authMsg'); if (m && msg) { m.textContent = msg; m.hidden = false; }
   }
   function refreshUi() {
     const b = $('#accountBtn'); if (!b) return;
@@ -110,9 +113,9 @@
 
   function wire() {
     const b = $('#accountBtn'); if (!b) return;
-    $('#authDialog').addEventListener('cancel', (e) => { if (required && !session) e.preventDefault(); });
+    const wb = $('#welcomeSignIn'); if (wb) wb.addEventListener('click', () => openDialog());
     b.addEventListener('click', () => { say(''); refreshUi(); const d = $('#authDialog'); if (typeof d.showModal === 'function') d.showModal(); });
-    $('#authClose').addEventListener('click', () => { if (!(required && !session)) $('#authDialog').close(); });
+    $('#authClose').addEventListener('click', () => $('#authDialog').close());
     $('#authSwitch').addEventListener('click', () => { mode = mode === 'in' ? 'up' : 'in'; say(''); refreshUi(); });
     $('#authOut').addEventListener('click', async () => { await api.signOut(); $('#authDialog').close(); refreshUi(); });
     $('#authForgot').addEventListener('click', async () => {
@@ -141,7 +144,7 @@
 
   /* ---------- public API ---------- */
   const api = {
-    enabled, required, friendly, goodEmail, refreshUi,
+    enabled, required, needLogin: () => required && !session, openDialog, friendly, goodEmail, refreshUi,
     user: () => (session ? { id: session.user.id, email: session.user.email } : null),
     shop: () => shop, members: () => members.slice(),
     token: () => (session ? session.access_token : null),
