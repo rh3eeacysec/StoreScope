@@ -425,7 +425,9 @@ html[data-theme="dark"] .fixlist strong.low{color:#FF9D8A}
 .chat-form{gap:6px}
 
 /* v0.7 login wall */
-html.needlogin body:not(.unlocked) main, body.locked main, body.locked .foot, body.locked .hero { visibility: hidden; }
 #authDialog::backdrop { background: rgba(14,60,50,.55); backdrop-filter: blur(6px); }
 #accountBtn { white-space: nowrap; }
 @media (max-width: 560px) { #accountBtn { order: -1; } }
+
+#dropLock{margin:.4em 0 0;font-weight:600;color:#a35d00}
+.cta-row #welcomeSignIn{border-color:#0f5a47;color:#0f5a47;font-weight:700}
