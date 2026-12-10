@@ -78,7 +78,7 @@ exports.handler = async (event) => {
   const key = city.toLowerCase() + '|' + type, now = Date.now(), c = cache.get(key);
   if (c && now - c.t < CACHE_MS) return json(200, c.v);
 
-  const out = { weather: null, news: [], mandi: null, mandiNote: '', fetchedAt: new Date().toISOString() };
+  const out = { weather: null, news: [], mandi: null, priceNews: [], mandiNote: '', fetchedAt: new Date().toISOString() };
   let state = '';
   try {
     const g = JSON.parse(await getText('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=en&format=json&countryCode=IN'));
@@ -91,12 +91,14 @@ exports.handler = async (event) => {
   } catch (e) { console.error('weather failed', e && e.message); }
   const tasks = [(async () => { try { out.news = parseNews(await getText('https://news.google.com/rss/search?q=' + encodeURIComponent(NEWS_QUERY[type] + ' when:7d') + '&hl=en-IN&gl=IN&ceid=IN:en')); } catch (e) { console.error('news failed', e && e.message); } })()];
   if (type === 'grocery' || type === 'restaurant') {
+    // Works with no key: real recent price headlines (links to the original news sites).
+    tasks.push((async () => { try { out.priceNews = parseNews(await getText('https://news.google.com/rss/search?q=' + encodeURIComponent('mandi price vegetables onion tomato wholesale India when:7d') + '&hl=en-IN&gl=IN&ceid=IN:en')).slice(0, 6); } catch (e) { console.error('price news failed', e && e.message); } })());
     const k = process.env.DATA_GOV_API_KEY;
-    if (!k) out.mandiNote = 'Mandi prices need a free key from data.gov.in, saved as DATA_GOV_API_KEY in Netlify.';
+    if (!k) out.mandiNote = 'Exact mandi price tables need a free data.gov.in key (DATA_GOV_API_KEY). Price headlines below work without it.';
     else tasks.push((async () => { try { out.mandi = parseMandi(JSON.parse(await getText('https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070?api-key=' + encodeURIComponent(k) + '&format=json&limit=15' + (state ? '&filters%5Bstate%5D=' + encodeURIComponent(state) : '')))); } catch (e) { console.error('mandi failed', e && e.message); out.mandiNote = 'Mandi prices are not available right now.'; } })());
   }
   await Promise.all(tasks);
-  if (!out.weather && !out.news.length && !out.mandi) return json(502, { error: 'Live sources unreachable' });
+  if (!out.weather && !out.news.length && !out.mandi && !out.priceNews.length) return json(502, { error: 'Live sources unreachable' });
   if (cache.size > 200) cache.clear();
   cache.set(key, { t: now, v: out });
   return json(200, out);
