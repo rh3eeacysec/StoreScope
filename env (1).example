@@ -1,0 +1,24 @@
+# StoreScope server settings.
+# Put these in Netlify: Site configuration -> Environment variables. NEVER in GitHub, never in chat.
+# Copy this file to .env only for local testing; .env is git-ignored.
+
+# --- AI keys (free ones are tried first; at least one is needed) ---
+GEMINI_API_KEY=
+GROQ_API_KEY=
+# OpenAI is PAID (pay as you go). It is only used after the free ones fail.
+# Set a monthly spend limit in the OpenAI dashboard.
+OPENAI_API_KEY=
+
+# Optional model overrides
+# GEMINI_MODEL=
+# GROQ_MODEL=
+# OPENAI_MODEL=gpt-4o-mini
+
+# --- Login (only the PUBLIC URL and anon key; NEVER the service_role / secret key) ---
+SUPABASE_URL=https://YOUR-PROJECT-ID.supabase.co
+SUPABASE_ANON_KEY=
+# true = the AI helper answers only signed-in users
+REQUIRE_LOGIN=true
+
+# --- Optional ---
+# DATA_GOV_API_KEY=
