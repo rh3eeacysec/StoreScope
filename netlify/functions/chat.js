@@ -131,6 +131,8 @@ function listProviders() {
   }
   if (e.GROQ_API_KEY) out.push({ name: 'groq', call: chatStyle('https://api.groq.com/openai/v1/chat/completions', e.GROQ_API_KEY, okModel(e.GROQ_MODEL, 'llama-3.1-8b-instant')) });
   if (e.OPENROUTER_API_KEY) out.push({ name: 'openrouter', call: chatStyle('https://openrouter.ai/api/v1/chat/completions', e.OPENROUTER_API_KEY, okModel(e.OPENROUTER_MODEL, 'meta-llama/llama-3.3-70b-instruct:free')) });
+  // OpenAI is paid, so it is marked and only used after the free providers have failed (or when it is the only key).
+  if (e.OPENAI_API_KEY) out.push({ name: 'openai', paid: true, call: chatStyle('https://api.openai.com/v1/chat/completions', e.OPENAI_API_KEY, okModel(e.OPENAI_MODEL, 'gpt-4o-mini')) });
   return out;
 }
 
@@ -174,11 +176,13 @@ exports.handler = async (event) => {
   const temp = rewrite ? 0.5 : 0.2;
 
   // Start from a different provider each time (spreads the load), and move to the next one if a call fails or is slow.
-  const start = rr++ % providers.length, deadline = Date.now() + TOTAL_MS;
-  for (let k = 0; k < providers.length; k++) {
+  // Free providers take turns; a paid one (OpenAI) is the last fallback so it costs nothing unless the free ones fail.
+  const free = providers.filter((x) => !x.paid), paid = providers.filter((x) => x.paid), start = free.length ? rr++ % free.length : 0, deadline = Date.now() + TOTAL_MS;
+  const order = free.map((_, i) => free[(start + i) % free.length]).concat(paid);
+  for (let k = 0; k < order.length; k++) {
     const left = deadline - Date.now();
     if (left < 1500) break;
-    const prov = providers[(start + k) % providers.length];
+    const prov = order[k];
     try {
       const text = await prov.call(sys, user, temp, Math.min(PER_CALL_MS, left));
       if (task === 'agent') { const plan = readPlan(text, cands); if (plan) return json(200, { plan, via: prov.name }); continue; }
