@@ -858,8 +858,49 @@
 
   /* ---------------- khata (credit tracker) + UPI ---------------- */
   const KH = 'storescope.khata.v1';
-  const khList = () => { const v = store.get(KH); return Array.isArray(v) ? v : []; };
-  const khSave = (v) => store.set(KH, v);
+  /* Optional passphrase lock: khata is encrypted on this device (AES-GCM, key from PBKDF2). The passphrase is never stored or sent. */
+  const KHE = 'storescope.khata.enc.v1', KC_ITER = 250000;
+  const kcr = { on: false, key: null, mem: [], q: Promise.resolve(), msg: '', busy: false };
+  const kcOk = !!(window.crypto && window.crypto.subtle);
+  const kcRec = () => { const r = store.get(KHE); return r && r.ct && r.salt && r.iv ? r : null; };
+  kcr.on = !!kcRec();
+  const toB64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); };
+  const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function kcDerive(pass, salt, iter) {
+    const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function kcWrite() {
+    if (!kcr.key) return;
+    const rec = kcRec() || {}, iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, kcr.key, new TextEncoder().encode(JSON.stringify(kcr.mem)));
+    store.set(KHE, { v: 1, iter: rec.iter || KC_ITER, salt: rec.salt, iv: toB64(iv), ct: toB64(ct) });
+  }
+  const khList = () => { if (kcr.on) return kcr.key ? kcr.mem : []; const v = store.get(KH); return Array.isArray(v) ? v : []; };
+  const khSave = (v) => { if (kcr.on) { if (!kcr.key) return; kcr.mem = v; kcr.q = kcr.q.then(kcWrite).catch(() => {}); } else store.set(KH, v); };
+  async function kcEnable(pass) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), key = await kcDerive(pass, salt, KC_ITER), plain = khList().slice();
+    store.set(KHE, { v: 1, iter: KC_ITER, salt: toB64(salt), iv: '', ct: '' });
+    kcr.key = key; kcr.mem = plain; kcr.on = true;
+    const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(plain)));
+    store.set(KHE, { v: 1, iter: KC_ITER, salt: toB64(salt), iv: toB64(iv), ct: toB64(ct) });
+    try { localStorage.removeItem(KH); } catch (e) { /* ignore */ } delete mem[KH];
+  }
+  async function kcUnlock(pass) {
+    const r = kcRec(); if (!r) throw new Error('none');
+    const key = await kcDerive(pass, fromB64(r.salt), r.iter || KC_ITER);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(r.iv) }, key, fromB64(r.ct));
+    const v = JSON.parse(new TextDecoder().decode(pt)); kcr.key = key; kcr.mem = Array.isArray(v) ? v : [];
+  }
+  function kcReset() { try { localStorage.removeItem(KHE); } catch (e) { /* ignore */ } delete mem[KHE]; kcr.on = false; kcr.key = null; kcr.mem = []; kcr.msg = ''; }
+  function kcCard() {
+    if (!kcOk) return '';
+    if (!kcr.on) return '<div class="card" style="margin-top:14px"><h4>🔒 ' + T('Lock khata with a passphrase', 'खाते को पासफ़्रेज़ से लॉक करें') + '</h4>' + (kcr.msg ? '<div class="error" role="alert">' + esc(kcr.msg) + '</div>' : '') + '<p class="hint">' + T('Optional. Your khata is encrypted on this device, so someone using this browser cannot read it. We cannot recover a forgotten passphrase.', 'ज़रूरी नहीं। आपका खाता इस डिवाइस पर एन्क्रिप्ट हो जाता है, इसलिए इस ब्राउज़र का कोई और इस्तेमाल करने वाला इसे नहीं पढ़ पाएगा। भूला हुआ पासफ़्रेज़ वापस नहीं मिल सकता।') + '</p><form id="kcOn" autocomplete="off"><div class="frow"><label class="field">' + T('Passphrase (8+ characters)', 'पासफ़्रेज़ (8+ अक्षर)') + '<input name="p" type="password" minlength="8" maxlength="100" required autocomplete="new-password"></label><button class="btn btn-ghost btn-sm" type="submit">' + T('Turn on lock', 'लॉक चालू करें') + '</button></div></form></div>';
+    return '<div class="card" style="margin-top:14px"><h4>🔒 ' + T('Khata is encrypted on this device', 'खाता इस डिवाइस पर एन्क्रिप्टेड है') + '</h4><div class="rowbtns"><button class="btn btn-ghost btn-sm" type="button" data-kc="lock">' + T('Lock now', 'अभी लॉक करें') + '</button><button class="btn btn-ghost btn-sm" type="button" data-kc="off">' + T('Turn off lock', 'लॉक बंद करें') + '</button></div></div>';
+  }
+  function kcLocked() {
+    return '<div class="section-title"><h3>🔒 ' + T('Khata is locked', 'खाता लॉक है') + '</h3></div><div class="card">' + (kcr.msg ? '<div class="error" role="alert">' + esc(kcr.msg) + '</div>' : '') + '<form id="kcUnlock" autocomplete="off"><div class="frow"><label class="field">' + T('Passphrase', 'पासफ़्रेज़') + '<input name="p" type="password" maxlength="100" required autocomplete="current-password"></label><button class="btn btn-primary btn-sm" type="submit">' + T('Unlock', 'खोलें') + '</button></div></form><p class="hint">' + T('Forgot it? It cannot be recovered. You can erase the locked khata and start again.', 'भूल गए? यह वापस नहीं मिल सकता। आप लॉक किया खाता मिटाकर नए सिरे से शुरू कर सकते हैं।') + '</p><button class="btn btn-ghost btn-sm" type="button" data-kc="erase">' + T('Erase locked khata', 'लॉक खाता मिटाएँ') + '</button></div>';
+  }
   const pending = (e) => Math.max(0, Math.round((e.amount - (e.paid || 0)) * 100) / 100);
   let khQr = null, khErr = '';
   const upiId = () => String(store.get('storescope.upi') || '');
@@ -873,6 +914,7 @@
       'नमस्ते ' + e.name + ', ' + (shop ? shop + ' की ओर से ' : '') + 'एक छोटी याद दिलाई: ' + inr(p) + ' बाक़ी हैं' + (e.due ? ' (आख़िरी तारीख़ ' + fmtDate(e.due) + ')' : '') + '।' + (upi ? ' आप UPI से ' + upi + ' पर दे सकते हैं।' : '') + ' धन्यवाद!');
   }
   function renderKhata() {
+    if (kcr.on && !kcr.key) { $('#panel-khata').innerHTML = kcLocked(); return; }
     const list = khList(), today = todayIso();
     const open = list.filter((e) => pending(e) > 0).sort((a, b) => ((a.due && a.due < today ? 0 : 1) - (b.due && b.due < today ? 0 : 1)) || String(a.due || '9').localeCompare(String(b.due || '9')));
     const settled = list.filter((e) => pending(e) <= 0);
@@ -902,9 +944,28 @@
           '<div class="rowbtns"><input type="number" min="1" step="0.01" placeholder="₹" aria-label="' + T('Amount received', 'मिली रकम') + '" id="rec-' + esc(e.id) + '"><button type="button" class="btn btn-primary btn-sm" data-act="recv" data-id="' + esc(e.id) + '">' + T('Received', 'मिल गया') + '</button><button type="button" class="btn btn-ghost btn-sm" data-act="full" data-id="' + esc(e.id) + '">' + T('Paid in full', 'पूरा मिला') + '</button><button type="button" class="btn btn-ghost btn-sm" data-act="qr" data-id="' + esc(e.id) + '">UPI QR</button><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="' + esc(waLink(khMsg(e), phone10(e.phone))) + '">' + T('Remind', 'याद दिलाएँ') + '</a><button type="button" class="btn btn-ghost btn-sm" data-act="copy" data-id="' + esc(e.id) + '">' + T('Copy message', 'संदेश कॉपी') + '</button><button type="button" class="btn btn-ghost btn-sm" data-act="del" data-id="' + esc(e.id) + '" aria-label="' + T('Delete', 'हटाएँ') + '">🗑</button></div></div>';
       }).join('') : '<p class="hint">' + T('No pending entries. Add one above.', 'कोई बाक़ी एंट्री नहीं। ऊपर से जोड़ें।') + '</p>') + '</div>' +
       (settled.length ? '<p class="hint" style="margin-top:10px">' + T(settled.length + ' settled entries are kept.', settled.length + ' पूरी हो चुकी एंट्री रखी हैं।') + ' <button type="button" class="linkbtn" data-act="clearsettled">' + T('Remove them', 'इन्हें हटाएँ') + '</button></p>' : '');
+    $('#panel-khata').insertAdjacentHTML('beforeend', kcCard());
   }
   function khataEvents() {
     const root = $('#panel-khata');
+    root.addEventListener('submit', async (ev) => {
+      const id = ev.target.id; if (id !== 'kcOn' && id !== 'kcUnlock') return;
+      ev.preventDefault(); if (kcr.busy) return; kcr.busy = true;
+      const pass = String(new FormData(ev.target).get('p') || ''); kcr.msg = '';
+      try {
+        if (id === 'kcOn') { if (pass.length < 8) kcr.msg = T('Use at least 8 characters.', 'कम से कम 8 अक्षर रखें।'); else await kcEnable(pass); }
+        else await kcUnlock(pass);
+      } catch (e) { kcr.msg = id === 'kcUnlock' ? T('Wrong passphrase.', 'पासफ़्रेज़ ग़लत है।') : T('Could not turn on the lock in this browser.', 'इस ब्राउज़र में लॉक चालू नहीं हो सका।'); }
+      kcr.busy = false; renderKhata();
+    });
+    root.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-kc]'); if (!b) return;
+      const a = b.dataset.kc; kcr.msg = '';
+      if (a === 'lock') { kcr.key = null; kcr.mem = []; }
+      else if (a === 'off') { if (!window.confirm(T('Turn off the lock? Your khata will be saved without encryption.', 'लॉक बंद करें? आपका खाता बिना एन्क्रिप्शन के सेव होगा।'))) return; const v = kcr.mem.slice(); kcReset(); store.set(KH, v); }
+      else if (a === 'erase') { if (!window.confirm(T('This permanently erases the locked khata. Continue?', 'इससे लॉक किया खाता हमेशा के लिए मिट जाएगा। जारी रखें?'))) return; kcReset(); }
+      renderKhata(); if (typeof renderBoard === 'function' && state.datasets.length) { try { renderBoard(); } catch (e) { /* ignore */ } }
+    });
     root.addEventListener('submit', (ev) => {
       if (ev.target.id !== 'khForm') return;
       ev.preventDefault();
@@ -1571,7 +1632,7 @@
   $('#clearBtn').addEventListener('click', () => {
     if (!window.confirm(T('This removes the to-do progress, khata entries, UPI ID and shop name saved on this device. Continue?', 'इससे इस डिवाइस पर सेव किया काम, खाता एंट्री, UPI ID और दुकान का नाम मिट जाएगा। आगे बढ़ें?'))) return;
     try { Object.keys(localStorage).filter((k) => k.indexOf('storescope.') === 0 && k !== 'storescope.lang' && k !== 'storescope.theme' && k !== 'storescope.biz').forEach((k) => localStorage.removeItem(k)); } catch (e) { /* storage unavailable */ }
-    Object.keys(mem).forEach((k) => { delete mem[k]; });
+    Object.keys(mem).forEach((k) => { delete mem[k]; }); kcr.on = false; kcr.key = null; kcr.mem = [];
     syncedShop = ''; if (state.datasets.length) { renderBoard(); renderKhata(); renderProfile(); }
     $('#clearBtn').textContent = T('Cleared ✓', 'मिटा दिया ✓');
   });
