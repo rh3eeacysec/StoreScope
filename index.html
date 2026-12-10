@@ -93,11 +93,13 @@
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0F5C4D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
           <p class="drop-t" data-i18n-html="drop_t"><strong>Drop your sales CSV or Excel file here</strong> or click to choose</p>
           <p class="small" data-i18n-html="drop_s">Needs <code>date</code> · <code>product</code> · <code>quantity</code> · <code>unit_price</code>. Up to 5 MB or 10,000 rows. CSV or Excel (.xlsx). You can add several files.</p>
+          <p id="dropLock" class="small" hidden></p>
           <input id="fileInput" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
         </div>
 
         <div class="cta-row">
           <button id="sampleBtn" class="btn btn-primary" data-i18n="sample_btn">Try the sample shop →</button>
+          <button id="welcomeSignIn" type="button" class="btn btn-ghost" hidden>Sign in to use your own file</button>
           <a class="btn btn-ghost" href="data/sample_retail.csv" download data-i18n="sample_csv">Get the sample CSV</a>
           <a class="btn btn-ghost" href="data/sample_retail.xlsx" download data-i18n="sample_xlsx">Get the sample Excel</a>
         </div>
