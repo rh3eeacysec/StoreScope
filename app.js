@@ -784,7 +784,7 @@
       if (res.status === 401) { thinking.textContent = T('Please sign in to use the AI helper.', 'AI हेल्पर इस्तेमाल करने के लिए साइन इन करें।'); return; }
       if (!res.ok) throw new Error('unavailable');
       const j = await res.json();
-      thinking.innerHTML = esc(j.answer || T('I could not find that in your data.', 'यह मुझे आपके डेटा में नहीं मिला।')).replace(/\n/g, '<br>') + '<span class="src">' + T('AI explanation of your verified figures', 'आपके जाँचे हुए आँकड़ों की AI से समझाइश') + (j.via ? ' · ' + esc(String(j.via).slice(0, 20)) : '') + '</span><button type="button" class="spk" aria-label="' + T('Read aloud', 'पढ़कर सुनाएँ') + '">🔊</button>';
+      thinking.innerHTML = esc(j.answer || T('I could not find that in your data.', 'यह मुझे आपके डेटा में नहीं मिला।')).replace(/\n/g, '<br>') + '<span class="src">' + (j.held ? T('Not answered: figures did not match your data', 'जवाब नहीं दिया: आँकड़े आपके डेटा से नहीं मिले') : T('AI explanation of your verified figures', 'आपके जाँचे हुए आँकड़ों की AI से समझाइश') + (j.checked ? ' · ' + T('every figure matched to your data ✓', 'हर आँकड़ा आपके डेटा से मिलाया ✓') : '') + (j.via ? ' · ' + esc(String(j.via).slice(0, 20)) : '')) + '</span><button type="button" class="spk" aria-label="' + T('Read aloud', 'पढ़कर सुनाएँ') + '">🔊</button>';
       $('#chatLog').scrollTop = 1e9;
     } catch (e) {
       thinking.innerHTML = T('I can only answer questions about your uploaded business data, such as sales, profit, stock, best sellers or what to do next. Try one of the suggestions below.', 'मैं सिर्फ़ आपके डाले हुए कारोबार के डेटा के बारे में जवाब दे सकता हूँ, जैसे बिक्री, मुनाफ़ा, स्टॉक, सबसे ज़्यादा बिकने वाली चीज़ें या आगे क्या करना है। नीचे के सुझावों में से कोई आज़माएँ।');
