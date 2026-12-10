@@ -8,7 +8,7 @@ All sample data in `data/` is made up.
 
 ## Architecture
 
-![StoreScope architecture](docs/architecture.png)
+![StoreScope architecture](docs/architecture.svg)
 
 Sales files and khata stay on the owner's device. Netlify hosts the site and two small functions (`chat.js` for AI, `market.js` for weather and news). Supabase holds only sign-in, shop profile and team. Gemini and Groq (both free) explain the numbers; code calculates every figure.
 
