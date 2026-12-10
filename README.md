@@ -4,7 +4,34 @@ AI decisions for small businesses. Upload a sales CSV and StoreScope checks the 
 
 All sample data in `data/` is made up.
 
+**Live site:** https://sstorescope.netlify.app
+
+## Architecture
+
+![StoreScope architecture](docs/architecture.png)
+
+Sales files and khata stay on the owner's device. Netlify hosts the site and two small functions (`chat.js` for AI, `market.js` for weather and news). Supabase holds only sign-in, shop profile and team. Gemini and Groq (both free) explain the numbers; code calculates every figure.
+
+## How StoreScope meets the judging criteria
+
+| Criterion (weight) | How the project delivers it |
+|---|---|
+| AI Utilization (20%) | AI is used where it helps and kept away from where it can fail. Code calculates every number; Gemini and Groq turn verified figures into plain English or Hindi answers, rewrite WhatsApp messages, and propose a "Today's plan" the owner approves. The server builds the prompts, accepts only fixed action types, throws away anything not in the real candidate list, and switches provider if one fails. |
+| Problem Understanding and Solution Fit (15%) | Built for small shops that cannot afford an analyst: weekly to-do list, restock and slow-stock alerts, khata (udhaar) tracker, UPI QR, WhatsApp drafts, festival ideas, simple Hindi, voice and read-aloud, offline mode. Nine business types. |
+| Functionality and Prototype Execution (10%) | Working site with upload (CSV and Excel), data check and cleaning preview, dashboard, forecast, khata, feedback analysis, market tab, sign-in and team. 75 automated browser checks and server tests pass. Not yet verified: live AI answers, live market data and real sign-in on the deployed site. |
+| Innovation and Creativity (10%) | Code-calculates / AI-explains split, approve-first AI assistant, next-7-days estimate with a range, khata with optional passphrase encryption, data stays on the device, Hindi voice. |
+| UX/UI (10%) | One clear first page ("Try the sample shop" next to "Sign in"), simple Hindi and English, dark mode with checked contrast, mobile layout, big readable cards. Still needs feedback from real shop owners. |
+| Presentation and Communication (20%) | Docs in this repo (README, DEPLOY, SECURITY), an architecture diagram, a plain-language Q&A and a security report. The presentation itself is delivered by the team. |
+| Team Collaboration and Role Ownership (15%) | Systems Hacker role: architecture, build, security, deployment and testing, with features requested by the team (login and team members, GST profile, voice, cleaning preview, feedback question, market alerts, khata). |
+
+## About the developer
+
+**Rhea Prajapati**: Systems Hacker on a 7-person HBSU team in the Campus2Nation AI Business Symposium. Responsible for the system: architecture, build, security, deployment and testing of StoreScope.
+
+Built with an AI coding assistant (Claude) for drafting and testing code, with every decision, feature request and review made by the developer. Contact: add your email or LinkedIn here.
+
 ## Folder layout
+(New in v0.7: `docs/` holds the architecture diagram, `architecture.png` and `architecture.svg`.)
 
 ```
 storescope/
@@ -102,3 +129,9 @@ Login and add member (Supabase), GST number field, voice input, preview-and-appr
 - **Approve-first assistant** ("Today's plan" on the first tab): AI or simple rules pick from a fixed list of actions (supplier order list, khata reminder, start a to-do). Nothing is sent or changed until the owner taps Approve.
 
 Still not built: a real payment gateway (needs a merchant account), syncing sales data or khata to the cloud, and live-tested AI and market results (test these on your deployed site).
+
+## What is new in v0.7
+- Guests can try the sample shop; analysing your own file needs sign-in (`REQUIRE_LOGIN` in `config.js`).
+- Optional passphrase lock for khata (AES-GCM encryption on the device).
+- Market tab shows price headlines for grocery and restaurants with no key; exact mandi prices still need an optional `DATA_GOV_API_KEY`.
+- "Improve with AI" now rewrites messages visibly and says so when the message is already good.
