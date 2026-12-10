@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1460 900" font-family="DejaVu Sans, Inter, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e07b1a"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#13764f"/></marker>
+<style>
+.t{font-size:15px;fill:#1f2a27}.s{font-size:12.5px;fill:#4a5a55}.h{font-size:17px;font-weight:700;fill:#0f5a47}.w{font-size:17px;font-weight:700;fill:#fff}
+.lab{font-size:12px;fill:#a35d00;font-weight:700}.lg{font-size:12px;fill:#13764f;font-weight:700}
+.box{fill:#fff;stroke:#0f5a47;stroke-width:2;rx:10}.zone{fill:#f4faf7;stroke:#0f5a47;stroke-width:2.5;stroke-dasharray:0;rx:16}
+.ext{fill:#fff6e4;stroke:#e0a23a;stroke-width:2;rx:10}.dev{fill:#e8f6ef;stroke:#13764f;stroke-width:2.5;rx:12}
+.ar{stroke:#e07b1a;stroke-width:2.5;fill:none;marker-end:url(#a)}.ag{stroke:#13764f;stroke-width:2.5;fill:none;marker-end:url(#g);marker-start:url(#g)}
+</style></defs>
+<rect width="1460" height="900" fill="#fffdf7"/>
+<text x="40" y="46" style="font-size:28px;font-weight:700;fill:#0f5a47;font-family:DejaVu Serif,Georgia,serif">StoreScope architecture</text>
+<text x="40" y="70" class="s">Sales data stays on the owner's device. Code calculates every number. AI only explains.</text>
+
+<!-- user -->
+<rect x="40" y="150" width="170" height="110" class="box"/>
+<circle cx="125" cy="185" r="14" fill="#0f5a47"/><path d="M98 232q27-34 54 0z" fill="#0f5a47"/>
+<text x="125" y="255" text-anchor="middle" class="h" style="font-size:15px">Shop owner</text>
+<text x="125" y="276" text-anchor="middle" class="s">phone or laptop</text>
+
+<!-- browser zone -->
+<rect x="260" y="110" width="470" height="520" class="zone"/>
+<text x="285" y="140" class="h">Browser: the StoreScope app</text>
+<text x="285" y="160" class="s">HTML, CSS, vanilla JavaScript, works offline (service worker)</text>
+<rect x="285" y="180" width="205" height="70" class="box"/><text x="300" y="206" class="h" style="font-size:14px">Upload and read</text><text x="300" y="226" class="s">CSV / Excel (PapaParse,</text><text x="300" y="242" class="s">read-excel-file)</text>
+<rect x="505" y="180" width="205" height="70" class="box"/><text x="520" y="206" class="h" style="font-size:14px">Check and clean</text><text x="520" y="226" class="s">preview, owner approves</text><text x="520" y="242" class="s">safe fixes only</text>
+<rect x="285" y="265" width="205" height="70" class="box"/><text x="300" y="291" class="h" style="font-size:14px">Calculate (code)</text><text x="300" y="311" class="s">sales, restock, estimate,</text><text x="300" y="327" class="s">days of stock</text>
+<rect x="505" y="265" width="205" height="70" class="box"/><text x="520" y="291" class="h" style="font-size:14px">Screens</text><text x="520" y="311" class="s">dashboard, to-do board,</text><text x="520" y="327" class="s">charts (Chart.js)</text>
+<rect x="285" y="350" width="205" height="70" class="box"/><text x="300" y="376" class="h" style="font-size:14px">Khata and UPI QR</text><text x="300" y="396" class="s">credit tracker, QR for</text><text x="300" y="412" class="s">pending amount</text>
+<rect x="505" y="350" width="205" height="70" class="box"/><text x="520" y="376" class="h" style="font-size:14px">Chat, plan, voice</text><text x="520" y="396" class="s">chatbot, Today's plan,</text><text x="520" y="412" class="s">Hindi / English, speech</text>
+<rect x="285" y="435" width="425" height="70" class="box"/><text x="300" y="461" class="h" style="font-size:14px">Sign-in and shop profile (auth.js)</text><text x="300" y="481" class="s">guests try the sample shop; own files need sign-in; GST, team</text>
+
+<!-- device storage -->
+<rect x="285" y="525" width="425" height="85" class="dev"/>
+<text x="300" y="552" class="h" style="fill:#13764f">On the device only (localStorage)</text>
+<text x="300" y="574" class="t" style="font-size:13.5px">Sales data, khata, UPI ID, settings, action log</text>
+<text x="300" y="594" class="s" style="fill:#13764f;font-weight:700">Never uploaded</text>
+
+<!-- netlify -->
+<rect x="800" y="110" width="270" height="520" class="zone"/>
+<text x="822" y="140" class="h">Netlify</text>
+<text x="822" y="160" class="s">hosting and 2 small functions</text>
+<rect x="822" y="180" width="226" height="80" class="box"/><text x="836" y="206" class="h" style="font-size:14px">Static site</text><text x="836" y="226" class="s">files, security headers</text><text x="836" y="242" class="s">(CSP, no CDN scripts)</text>
+<rect x="822" y="280" width="226" height="150" class="box"/><text x="836" y="306" class="h" style="font-size:14px">chat.js (AI)</text>
+<text x="836" y="328" class="s">checks sign-in token</text><text x="836" y="346" class="s">builds prompt on server</text><text x="836" y="364" class="s">validates plan items</text><text x="836" y="382" class="s">rotates providers, time limit</text><text x="836" y="400" class="s">keys in environment only</text>
+<rect x="822" y="450" width="226" height="95" class="box"/><text x="836" y="476" class="h" style="font-size:14px">market.js</text><text x="836" y="498" class="s">weather, news, price headlines</text><text x="836" y="516" class="s">fixed list of allowed hosts</text><text x="836" y="534" class="s">rate limit, 10 min cache</text>
+
+<!-- right side -->
+<rect x="1190" y="110" width="230" height="165" class="ext"/>
+<text x="1208" y="138" class="h" style="fill:#8a5a00">AI providers</text>
+<text x="1208" y="162" class="t" style="font-size:14px">Gemini (free)</text><text x="1208" y="184" class="t" style="font-size:14px">Groq (free)</text>
+<text x="1208" y="206" class="s">OpenAI: optional, paid, not used</text>
+<text x="1208" y="236" class="s">Free ones take turns, next</text><text x="1208" y="252" class="s">one if a call fails</text>
+
+<rect x="1190" y="305" width="230" height="170" class="ext"/>
+<text x="1208" y="333" class="h" style="fill:#8a5a00">Free live data</text>
+<text x="1208" y="358" class="t" style="font-size:14px">Open-Meteo (weather)</text><text x="1208" y="380" class="t" style="font-size:14px">Google News (RSS)</text>
+<text x="1208" y="402" class="s">data.gov.in mandi table:</text><text x="1208" y="418" class="s">optional, needs a free key</text>
+<text x="1208" y="448" class="s">Only a city name goes out</text>
+
+<rect x="1190" y="505" width="230" height="190" class="dev" style="stroke:#0f5a47;fill:#f4faf7"/>
+<text x="1208" y="533" class="h">Supabase</text>
+<text x="1208" y="557" class="t" style="font-size:14px">Auth (sign-in, email confirm)</text>
+<text x="1208" y="579" class="t" style="font-size:14px">Postgres: shops, members</text>
+<text x="1208" y="601" class="t" style="font-size:14px">Row-level security</text>
+<text x="1208" y="631" class="s">Only profile, GST and team.</text><text x="1208" y="649" class="s">No sales, no khata, ever.</text><text x="1208" y="667" class="s">Public URL and anon key only.</text>
+
+<!-- arrows -->
+<path class="ar" d="M210 205 H260"/>
+<path class="ar" d="M730 330 H800"/>
+<text x="732" y="322" class="lab" style="font-size:10.5px">questions</text>
+<text x="735" y="350" class="lab" style="font-size:11px">summary</text><text x="735" y="364" class="lab" style="font-size:11px">only</text>
+<path class="ar" d="M1048 340 H1130 V200 H1190"/><text x="1136" y="262" class="lab" style="font-size:11px">prompt</text>
+<path class="ar" d="M1048 490 H1130 V390 H1190"/><text x="1136" y="442" class="lab" style="font-size:11px">city</text>
+<path class="ar" d="M710 470 H760 V760 H1305 V695"/>
+<text x="800" y="750" class="lab">sign-in, profile and team (direct to Supabase, public anon key)</text>
+<text x="285" y="650" class="lg">Sales and khata stay inside the green box.</text>
+<text x="285" y="668" class="s">The server and AI never receive raw files or customer names.</text>
+
+<!-- legend -->
+<rect x="40" y="820" width="1380" height="60" rx="10" fill="#fff" stroke="#dfe7e3"/>
+<line x1="66" y1="850" x2="116" y2="850" class="ar"/><text x="126" y="855" class="t" style="font-size:13.5px">data or request that leaves the browser (small, safe parts only)</text>
+<rect x="640" y="838" width="26" height="22" class="dev" style="stroke-width:2"/><text x="676" y="855" class="t" style="font-size:13.5px">stays on the device</text>
+<rect x="840" y="838" width="26" height="22" class="ext" style="stroke-width:2"/><text x="876" y="855" class="t" style="font-size:13.5px">outside service</text>
+<rect x="1010" y="838" width="26" height="22" class="zone" style="stroke-width:2;rx:4"/><text x="1046" y="855" class="t" style="font-size:13.5px">our app and server</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo3NzFmMTBjNC1mZmQxLTRkMzgtODYxOS02NzM1OWUwZGNmZDMAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaGfYRUfaoWm81dZDcbQaJ3AAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDoxZjhhMTlhYi1hMzYxLTRiOTYtYmVlYS01NzNjZWNiNGIyODJscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNojIoIHSfWLUhcpI8y4/FYJwAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggiLiZyL73vZ512WmoODXO76Td+dSON8I9FKCHRBOQFTCkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaDUweLcSDg5OwJPgN44DZcAAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIJaFzHR9xtpXhlfoZ2k68K7iMeOjF8OzAQH2R6QAuPB5ZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GSI/Zmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjc3MWYxMGM0LWZmZDEtNGQzOC04NjE5LTY3MzU5ZTBkY2ZkMy9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmMzMGM1MGFjLTEwZjItNGZjZi1iOTQ5LWZlZGQwNWViNzgwOHJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCCIuJnIvve9nnXZaag4Nc7vpN351I43wj0UoIdEE5AVMKJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggQur/76IBl9VKjLFeXcZR3liSiCZ35EYafWMyeOTDdPiiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFgg5qr5wnm2CbDxj44flseePhQyPgmICnAS0lqO0+F1t1V0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQCZ827iVELchflE8sJDYhgB/teJWhzwC15ANNrwbB0e2mwX0X1V/wKLVsQGPt8ZG/in2zS7dNPvaIBq3HbSZc6E=</c2pa:manifest></metadata></svg>
