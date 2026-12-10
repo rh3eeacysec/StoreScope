@@ -8,7 +8,7 @@ All sample data in `data/` is made up.
 
 ## Architecture
 
-![StoreScope architecture](StoreScope Architecture.png)
+![StoreScope architecture](StoreScope%20Architecture.png)
 
 Sales files and khata stay on the owner's device. Netlify hosts the site and two small functions (`chat.js` for AI, `market.js` for weather and news). Supabase holds only sign-in, shop profile and team. Gemini and Groq (both free) explain the numbers; code calculates every figure.
 
@@ -31,30 +31,28 @@ Sales files and khata stay on the owner's device. Netlify hosts the site and two
 Built with an AI coding assistant (Claude) for drafting and testing code, with every decision, feature request and review made by the developer. Contact: add your email or LinkedIn here.
 
 ## Folder layout
-(New in v0.7: `docs/` holds the architecture diagram, `architecture.png` and `architecture.svg`.)
-
 ```
 storescope/
-├── index.html          page structure
-├── styles.css          look and feel
-├── i18n.js             English / Hindi switch for the fixed page text
-├── app.js              all logic: upload, cleaning, numbers, board, chat (English + Hindi text)
-├── netlify.toml        hosting settings and security headers
-├── README.md           this file
-├── SECURITY.md         security design and pre-launch checklist
-├── .gitignore          keeps secrets out of Git
-├── .env.example        names of the secrets (no real keys)
-├── fonts/              Hindi font saved locally (Noto Sans Devanagari, OFL licence)
-├── lib/                third-party code saved locally
-│   ├── papaparse.min.js
-│   ├── chart.umd.js
-│   └── SHA256SUMS.txt
-├── data/
-│   ├── sample_retail.csv
-│   └── sample_retail.js
-└── netlify/
-    └── functions/
-        └── chat.js     AI helper (holds the secret key)
+├── index.html                 page structure
+├── styles.css                 look and feel
+├── app.js                     all logic: upload, cleaning, numbers, board, khata, chat
+├── auth.js                    sign-in, shop profile, team (Supabase)
+├── config.js                  public Supabase URL and anon key, REQUIRE_LOGIN
+├── i18n.js                    English / Hindi text
+├── fx.js, theme.js            small visual helpers and theme switch
+├── sw.js                      offline mode (service worker)
+├── netlify.toml               hosting settings and security headers
+├── StoreScope Architecture.png  architecture diagram (shown in this README)
+├── README.md, SECURITY.md, DEPLOY.md
+├── .gitignore, .env.example   keeps secrets out of Git; names of the secrets
+├── favicon.svg / .ico / -32.png, apple-touch-icon.png, icon-512.png
+├── fonts/                     Hindi font saved locally (Noto Sans Devanagari, OFL licence)
+├── lib/                       third-party code saved locally (papaparse, chart, read-excel-file, qrcode, supabase)
+├── data/                      sample_retail (csv, js, xlsx) and sample_feedback.csv
+├── supabase/schema.sql        database tables and security rules
+└── netlify/functions/
+    ├── chat.js                AI helper (holds the secret keys)
+    └── market.js              weather, news and price headlines
 ```
 
 Keep these names exactly. `index.html` and `netlify.toml` point to them, and Netlify is case-sensitive.
@@ -78,10 +76,10 @@ The built-in questions in the chat work offline. To test the AI helper too:
 
 1. Push the folder to GitHub. Check `.env` is **not** included.
 2. In Netlify choose **Add new site → Import from Git** and pick the repo. No build command is needed.
-3. Get a free key from Google AI Studio. In Netlify go to **Site settings → Environment variables** and add `GEMINI_API_KEY`.
-4. Redeploy. The chat box now uses Gemini for questions the built-in answers cannot handle.
+3. Get free keys from Google AI Studio (Gemini) and Groq. In Netlify go to **Site configuration → Environment variables** and add `GEMINI_API_KEY` and `GROQ_API_KEY`.
+4. Redeploy. The chat box now uses them for questions the built-in answers cannot handle. For login, see `DEPLOY.md`.
 
-Use made-up or anonymised data only. Free-tier data may be used by Google to improve its products. Free limits change, so check them in your account.
+Use made-up or anonymised data only. Free-tier data may be used by the AI providers to improve their products. Free limits change, so check them in your account.
 
 ## CSV format
 
@@ -112,12 +110,10 @@ Limits: CSV only, 5 MB and 10,000 rows per file. Several files can be merged or 
 ## Optional keys (Netlify environment variables)
 
 - `GEMINI_API_KEY` (chat, message suggestions), `GEMINI_MODEL` (optional)
-- `GROQ_API_KEY` (free) and `OPENAI_API_KEY` (paid, used only after the free ones fail; set a spend limit). With several keys the questions are spread across the free ones and it switches to the next if one is busy or slow. Set `REQUIRE_LOGIN=true`, `SUPABASE_URL` and `SUPABASE_ANON_KEY` too, so only signed-in people can use the AI helper. In `config.js` also fill your public Supabase URL and anon key, and keep `REQUIRE_LOGIN: true`, so the whole app asks for sign-in
+- `GROQ_API_KEY` (free). With several free keys the questions are spread across them and it switches to the next if one is busy or slow.
+- `OPENAI_API_KEY` (optional and paid; not needed, leave it empty).
+- `REQUIRE_LOGIN=true`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` so only signed-in people can use the AI helper. In `config.js` also fill your public Supabase URL and anon key (never the secret key).
 - `DATA_GOV_API_KEY` (optional, mandi prices for grocery and restaurant)
-
-## Not built yet
-
-Login and add member (Supabase), GST number field, voice input, preview-and-approve for uncertain data fixes, predictive estimates, a real payment gateway.
 
 ## What is new in v0.6
 - **Login and team (Supabase, optional).** Create an account, save the shop profile online, add team members by email. Sales files and khata never leave the device. Switch it on by filling in `config.js` (see `DEPLOY.md`, step 4). The database rules are in `supabase/schema.sql`.
@@ -128,7 +124,9 @@ Login and add member (Supabase), GST number field, voice input, preview-and-appr
 - **Ask by voice** (Chrome and Edge): a microphone button in the chat, in English or Hindi.
 - **Approve-first assistant** ("Today's plan" on the first tab): AI or simple rules pick from a fixed list of actions (supplier order list, khata reminder, start a to-do). Nothing is sent or changed until the owner taps Approve.
 
-Still not built: a real payment gateway (needs a merchant account), syncing sales data or khata to the cloud, and live-tested AI and market results (test these on your deployed site).
+## Not built yet
+
+A real payment gateway (needs a merchant account), syncing sales data or khata to the cloud, and live-tested AI and market results (test these on your deployed site).
 
 ## What is new in v0.7
 - Guests can try the sample shop; analysing your own file needs sign-in (`REQUIRE_LOGIN` in `config.js`).
