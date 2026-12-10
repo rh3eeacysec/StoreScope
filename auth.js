@@ -66,6 +66,7 @@
     try { await loadShop(); } catch (e) { /* signed in but the tables are not set up yet */ }
     client.auth.onAuthStateChange((ev, sess) => {
       session = sess || null;
+      if (ev === 'SIGNED_IN' && required) { const d = $('#authDialog'); if (d && d.open) d.close(); }
       if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT' || ev === 'USER_UPDATED') loadShop().catch(() => {}).then(() => { refreshUi(); emit(); });
     });
     refreshUi(); emit();
@@ -73,6 +74,16 @@
 
   /* ---------- account dialog + header button ---------- */
   let mode = 'in';
+  const required = enabled && cfg.REQUIRE_LOGIN !== false;
+  if (required) document.documentElement.classList.add('needlogin');
+  function gate() {
+    const locked = required && !session;
+    document.body.classList.toggle('locked', locked);
+    document.body.classList.toggle('unlocked', !locked);
+    const d = $('#authDialog'); if (!d) return;
+    const c = $('#authClose'); if (c) c.hidden = required && !session;
+    if (locked && !d.open && typeof d.showModal === 'function') { try { d.showModal(); } catch (e) { /* ignore */ } }
+  }
   function refreshUi() {
     const b = $('#accountBtn'); if (!b) return;
     b.hidden = !enabled;
@@ -92,16 +103,18 @@
     $('#authOut').textContent = tr('Sign out', 'साइन आउट');
     $('#authForgot').textContent = tr('Forgot password?', 'पासवर्ड भूल गए?');
     const lbl = document.querySelectorAll('#authForm label span'); if (lbl[0]) lbl[0].textContent = tr('Email', 'ईमेल'); if (lbl[1]) lbl[1].textContent = tr('Password (8+ characters)', 'पासवर्ड (8+ अक्षर)');
+    gate();
     $('#authNote').textContent = tr('Your sales files are never uploaded. Login only saves your shop profile and team list.', 'आपकी बिक्री की फ़ाइलें कभी अपलोड नहीं होतीं। लॉगिन सिर्फ़ दुकान की प्रोफ़ाइल और टीम की लिस्ट सेव करता है।');
   }
   const say = (txt, bad) => { const m = $('#authMsg'); m.textContent = txt; m.className = 'authmsg ' + (bad ? 'bad' : 'ok'); m.hidden = !txt; };
 
   function wire() {
     const b = $('#accountBtn'); if (!b) return;
+    $('#authDialog').addEventListener('cancel', (e) => { if (required && !session) e.preventDefault(); });
     b.addEventListener('click', () => { say(''); refreshUi(); const d = $('#authDialog'); if (typeof d.showModal === 'function') d.showModal(); });
-    $('#authClose').addEventListener('click', () => $('#authDialog').close());
+    $('#authClose').addEventListener('click', () => { if (!(required && !session)) $('#authDialog').close(); });
     $('#authSwitch').addEventListener('click', () => { mode = mode === 'in' ? 'up' : 'in'; say(''); refreshUi(); });
-    $('#authOut').addEventListener('click', async () => { await api.signOut(); $('#authDialog').close(); });
+    $('#authOut').addEventListener('click', async () => { await api.signOut(); $('#authDialog').close(); refreshUi(); });
     $('#authForgot').addEventListener('click', async () => {
       const email = $('#authEmail').value.trim().toLowerCase();
       if (!goodEmail(email)) return say(tr('Type your email above first.', 'पहले ऊपर अपना ईमेल लिखें।'), true);
@@ -128,7 +141,7 @@
 
   /* ---------- public API ---------- */
   const api = {
-    enabled, friendly, goodEmail, refreshUi,
+    enabled, required, friendly, goodEmail, refreshUi,
     user: () => (session ? { id: session.user.id, email: session.user.email } : null),
     shop: () => shop, members: () => members.slice(),
     token: () => (session ? session.access_token : null),
