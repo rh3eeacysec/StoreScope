@@ -85,7 +85,7 @@ Limits: CSV only, 5 MB and 10,000 rows per file. Several files can be merged or 
 ## Optional keys (Netlify environment variables)
 
 - `GEMINI_API_KEY` (chat, message suggestions), `GEMINI_MODEL` (optional)
-- `GROQ_API_KEY` and `OPENROUTER_API_KEY` (optional extra AI providers). With several keys the questions are spread across them and it switches to the next one if one is busy or slow. Use one key per provider, from your own account, and check each provider's free limits and terms
+- `GROQ_API_KEY` (free) and `OPENAI_API_KEY` (paid, used only after the free ones fail; set a spend limit). With several keys the questions are spread across the free ones and it switches to the next if one is busy or slow. Set `REQUIRE_LOGIN=true`, `SUPABASE_URL` and `SUPABASE_ANON_KEY` too, so only signed-in people can use the AI helper. In `config.js` also fill your public Supabase URL and anon key, and keep `REQUIRE_LOGIN: true`, so the whole app asks for sign-in
 - `DATA_GOV_API_KEY` (optional, mandi prices for grocery and restaurant)
 
 ## Not built yet
