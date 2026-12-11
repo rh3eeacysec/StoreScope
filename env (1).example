@@ -5,9 +5,8 @@
 # --- AI keys (free ones are tried first; at least one is needed) ---
 GEMINI_API_KEY=
 GROQ_API_KEY=
-# OpenAI is PAID (pay as you go). It is only used after the free ones fail.
-# Set a monthly spend limit in the OpenAI dashboard.
-OPENAI_API_KEY=
+# OpenAI is PAID (pay as you go) and NOT needed. Leave it empty.
+# OPENAI_API_KEY=
 
 # Optional model overrides
 # GEMINI_MODEL=
@@ -22,3 +21,5 @@ REQUIRE_LOGIN=true
 
 # --- Optional ---
 # DATA_GOV_API_KEY=
+# Optional daily AI token cap per server instance (default 150000). Over the cap the chat says the limit is reached.
+# DAILY_TOKEN_CAP=150000
