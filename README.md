@@ -43,7 +43,7 @@ storescope/
 ├── sw.js                      offline mode (service worker)
 ├── netlify.toml               hosting settings and security headers
 ├── StoreScope Architecture.png  architecture diagram (shown in this README)
-├── README.md, SECURITY.md, DEPLOY.md
+├── README.md, SECURITY.md
 ├── .gitignore, .env.example   keeps secrets out of Git; names of the secrets
 ├── favicon.svg / .ico / -32.png, apple-touch-icon.png, icon-512.png
 ├── fonts/                     Hindi font saved locally (Noto Sans Devanagari, OFL licence)
