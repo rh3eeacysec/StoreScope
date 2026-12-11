@@ -4,7 +4,7 @@ AI decisions for small businesses. Upload a sales CSV and StoreScope checks the 
 
 All sample data in `data/` is made up.
 
-**Live site:** https://sstorescope.netlify.app
+**Live site:** https://storescopee.netlify.app
 
 ## Architecture
 
