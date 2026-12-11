@@ -152,9 +152,25 @@ async function postJson(url, headers, body, ms) {
     return await res.json();
   } finally { clearTimeout(timer); }
 }
+
+// ---- Token counter and daily cap (kept in memory, so it is per warm server instance; also written to the function log) ----
+const num = (v) => (typeof v === 'number' && isFinite(v) && v >= 0 ? Math.round(v) : 0);
+const USAGE = { day: '', calls: 0, tokens_in: 0, tokens_out: 0, estimated_calls: 0, by: {} };
+function usageDay() { const d = new Date().toISOString().slice(0, 10); if (USAGE.day !== d) { USAGE.day = d; USAGE.calls = 0; USAGE.tokens_in = 0; USAGE.tokens_out = 0; USAGE.estimated_calls = 0; USAGE.by = {}; } }
+function recordUsage(task, provider, usage, sys, user, text) {
+  usageDay();
+  let i = num(usage && usage.in), o = num(usage && usage.out), est = false;
+  if (!i && !o) { i = Math.ceil((String(sys).length + String(user).length) / 4); o = Math.ceil(String(text || '').length / 4); est = true; USAGE.estimated_calls++; }
+  USAGE.calls++; USAGE.tokens_in += i; USAGE.tokens_out += o;
+  const b = USAGE.by[provider] || (USAGE.by[provider] = { calls: 0, tokens: 0 }); b.calls++; b.tokens += i + o;
+  console.log(JSON.stringify({ type: 'ai_usage', day: USAGE.day, task, provider, tokens_in: i, tokens_out: o, estimated: est, day_total: USAGE.tokens_in + USAGE.tokens_out }));
+  return { in: i, out: o, estimated: est };
+}
+const dailyCap = () => { const c = parseInt(process.env.DAILY_TOKEN_CAP, 10); return c > 0 ? c : 150000; };
+const overCap = () => { usageDay(); return USAGE.tokens_in + USAGE.tokens_out >= dailyCap(); };
 const chatStyle = (url, key, model) => async (sys, user, temp, ms) => {
   const j = await postJson(url, { Authorization: 'Bearer ' + key }, { model, temperature: temp, max_tokens: 400, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }, ms);
-  return String((((j.choices || [])[0] || {}).message || {}).content || '').trim();
+  return { text: String((((j.choices || [])[0] || {}).message || {}).content || '').trim(), usage: { in: num((j.usage || {}).prompt_tokens), out: num((j.usage || {}).completion_tokens) } };
 };
 function listProviders() {
   const out = [], e = process.env;
@@ -162,7 +178,7 @@ function listProviders() {
     const model = okModel(e.GEMINI_MODEL, 'gemini-flash-lite-latest');
     out.push({ name: 'gemini', call: async (sys, user, temp, ms) => {
       const j = await postJson('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', { 'x-goog-api-key': e.GEMINI_API_KEY }, { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature: temp, maxOutputTokens: 400 } }, ms);
-      return ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('').trim();
+      return { text: ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('').trim(), usage: { in: num((j.usageMetadata || {}).promptTokenCount), out: num((j.usageMetadata || {}).candidatesTokenCount) } };
     } });
   }
   if (e.GROQ_API_KEY) out.push({ name: 'groq', call: chatStyle('https://api.groq.com/openai/v1/chat/completions', e.GROQ_API_KEY, okModel(e.GROQ_MODEL, 'llama-3.1-8b-instant')) });
@@ -221,14 +237,17 @@ exports.handler = async (event) => {
     if (left < 1500) break;
     const prov = order[k];
     try {
-      const text = await prov.call(sys, user, temp, Math.min(PER_CALL_MS, left));
-      if (task === 'agent') { const plan = readPlan(text, cands); if (plan) return json(200, { plan, via: prov.name }); continue; }
+      if (overCap()) return json(429, { error: 'Daily AI limit reached for this prototype. Please try again tomorrow.' });
+      const res = await prov.call(sys, user, temp, Math.min(PER_CALL_MS, left)), text = res.text, used = recordUsage(task, prov.name, res.usage, sys, user, text);
+      if (task === 'agent') { const plan = readPlan(text, cands); if (plan) return json(200, { plan, via: prov.name, usage: used }); continue; }
       if (text) {
         if (task === 'ask' && !figuresGrounded(text, body.summary, question)) { rejected++; continue; } // a figure that is not in the data: try the next provider
-        return json(200, { answer: text.slice(0, 1200), via: prov.name, checked: task === 'ask' });
+        return json(200, { answer: text.slice(0, 1200), via: prov.name, checked: task === 'ask', usage: used });
       }
     } catch (e) { console.error('AI provider failed', prov.name, e && e.message); }
   }
   if (rejected > 0) return json(200, { answer: body.lang === 'hi' ? 'मैं इस जवाब को आपके आंकड़ों से मिला नहीं पाया, इसलिए अंदाज़ा नहीं लगाऊँगा। कृपया सवाल दूसरे तरीके से पूछें या तैयार सवाल चुनें।' : 'I could not match this answer to your numbers, so I will not guess. Please ask it another way or pick one of the ready-made questions.', via: 'none', checked: true, held: true });
   return json(502, { error: 'AI service unavailable right now' });
 };
+
+exports.__usage = USAGE;
