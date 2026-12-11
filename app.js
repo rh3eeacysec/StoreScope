@@ -782,6 +782,7 @@
       if (tk) hdr.Authorization = 'Bearer ' + tk;
       const res = await fetch('/.netlify/functions/chat', { method: 'POST', headers: hdr, body: JSON.stringify({ question: q, lang, summary: summary() }) });
       if (res.status === 401) { thinking.textContent = T('Please sign in to use the AI helper.', 'AI हेल्पर इस्तेमाल करने के लिए साइन इन करें।'); return; }
+      if (res.status === 429) { thinking.textContent = T('The AI helper has reached its daily limit for this prototype. The built-in questions still work.', 'इस प्रोटोटाइप के लिए AI हेल्पर की रोज़ की सीमा पूरी हो गई। तैयार सवाल अब भी चलते हैं।'); return; }
       if (!res.ok) throw new Error('unavailable');
       const j = await res.json();
       thinking.innerHTML = esc(j.answer || T('I could not find that in your data.', 'यह मुझे आपके डेटा में नहीं मिला।')).replace(/\n/g, '<br>') + '<span class="src">' + (j.held ? T('Not answered: figures did not match your data', 'जवाब नहीं दिया: आँकड़े आपके डेटा से नहीं मिले') : T('AI explanation of your verified figures', 'आपके जाँचे हुए आँकड़ों की AI से समझाइश') + (j.checked ? ' · ' + T('every figure matched to your data ✓', 'हर आँकड़ा आपके डेटा से मिलाया ✓') : '') + (j.via ? ' · ' + esc(String(j.via).slice(0, 20)) : '')) + '</span><button type="button" class="spk" aria-label="' + T('Read aloud', 'पढ़कर सुनाएँ') + '">🔊</button>';
@@ -1414,6 +1415,13 @@
       '<div class="btnrow"><button class="btn btn-primary" type="submit">' + T('Save', 'सेव करें') + '</button></div>' + note(msg) + '</form>' +
       '<p class="hint">' + T('The GST number is checked for the right pattern and check-letter, which catches typing mistakes. It cannot confirm the number is registered, and StoreScope does not file GST or make tax invoices. It appears on your printed report.', 'GST नंबर का सही पैटर्न और आख़िरी चेक-अक्षर जाँचा जाता है, जिससे टाइपिंग की ग़लती पकड़ी जाती है। यह पक्का नहीं करता कि नंबर रजिस्टर्ड है, और StoreScope GST नहीं भरता और टैक्स इनवॉइस नहीं बनाता। यह आपकी प्रिंट रिपोर्ट में दिखता है।') + '</p></div>' +
       (A ? '<div class="section-title"><h3>' + T('Account and team', 'अकाउंट और टीम') + '</h3></div><div class="card">' + acct + '</div>' : '<p class="hint" style="margin-top:12px">' + T('Online login is not switched on for this site yet. Everything here is saved on this device only.', 'इस साइट पर ऑनलाइन लॉगिन अभी चालू नहीं है। यहाँ सब कुछ सिर्फ़ इसी डिवाइस पर सेव होता है।') + '</p>');
+    const dataCard = '<div class="card" style="margin-top:14px"><h4>' + T('Your data and how long we keep it', 'आपका डेटा और हम इसे कितने समय रखते हैं') + '</h4><ul class="fixlist">' +
+      '<li><span><b>' + T('Sales files and khata:', 'बिक्री फ़ाइलें और खाता:') + '</b> ' + T('stay on this device only. They are kept until you use "Reset my saved work" (or clear the browser data). We never receive them.', 'सिर्फ़ इस डिवाइस पर रहते हैं। "सेव किया काम मिटाएँ" दबाने (या ब्राउज़र डेटा मिटाने) तक रहते हैं। हमें ये कभी नहीं मिलते।') + '</span></li>' +
+      '<li><span><b>' + T('Online shop profile and team:', 'ऑनलाइन दुकान प्रोफ़ाइल और टीम:') + '</b> ' + T('kept until you delete it with the button below.', 'नीचे दिए बटन से मिटाने तक रहती है।') + '</span></li>' +
+      '<li><span><b>' + T('AI questions:', 'AI के सवाल:') + '</b> ' + T('we do not store them. Only summary figures are sent to the AI service, which has its own retention rules. We only keep a count of tokens used, with no question text.', 'हम इन्हें सेव नहीं करते। AI सेवा को सिर्फ़ सार आँकड़े जाते हैं, जिसके अपने नियम हैं। हम सिर्फ़ इस्तेमाल हुए टोकन की गिनती रखते हैं, सवाल का पाठ नहीं।') + '</span></li>' +
+      '<li><span><b>' + T('Sign-in account:', 'साइन-इन अकाउंट:') + '</b> ' + T('your email stays with the sign-in service. To remove it too, ask the project admin to delete the user.', 'आपका ईमेल साइन-इन सेवा में रहता है। उसे भी हटवाने के लिए प्रोजेक्ट एडमिन से यूज़र मिटाने को कहें।') + '</span></li></ul>' +
+      (user && cloud && owner ? '<button type="button" class="btn btn-ghost btn-sm" data-pf="delshop">🗑 ' + T('Delete my online profile', 'मेरी ऑनलाइन प्रोफ़ाइल मिटाएँ') + '</button>' : '') + '</div>';
+    $('#panel-profile').insertAdjacentHTML('beforeend', dataCard);
   }
   async function saveProfile(form) {
     const f = new FormData(form), name = String(f.get('name') || '').trim().replace(/\s+/g, ' ').slice(0, 60), gst = gstCheck(f.get('gstin'));
@@ -1439,6 +1447,14 @@
   }
   function profileEvents() {
     const root = $('#panel-profile');
+    root.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-pf="delshop"]'); if (!b) return;
+      const A = AUTH(); if (!A || !A.isOwner()) return;
+      if (!window.confirm(T('Delete your online shop profile and team list? Your sales files and khata on this device are not affected. This cannot be undone.', 'अपनी ऑनलाइन दुकान प्रोफ़ाइल और टीम सूची मिटाएँ? इस डिवाइस की बिक्री फ़ाइलें और खाता नहीं मिटेंगे। यह वापस नहीं हो सकता।'))) return;
+      try { await A.deleteShop(); pfMsg = { text: T('Your online profile and team list were deleted.', 'आपकी ऑनलाइन प्रोफ़ाइल और टीम सूची मिटा दी गई।'), bad: false }; }
+      catch (er) { pfMsg = { text: A.friendly(er), bad: true }; }
+      renderProfile();
+    });
     root.addEventListener('input', (e) => { if (e.target.name === 'gstin') { const v = e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15); if (v !== e.target.value) e.target.value = v; } });
     root.addEventListener('submit', async (e) => {
       e.preventDefault();
