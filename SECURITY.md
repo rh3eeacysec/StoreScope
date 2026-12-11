@@ -74,7 +74,7 @@ Not claimed: the app is not independently audited or penetration tested.
 | Database | Row-level security on both tables. Only the owner can change the shop or the team. A team member counts only after confirming the invited email. Max 10 members. Field formats are enforced by database checks. |
 | Passwords | Handled entirely by Supabase Auth (hashed there). StoreScope never sees or stores them. Client check: 8 to 72 characters. |
 | Sessions | Kept by the Supabase library in browser storage and refreshed automatically. Sign out clears them. |
-| Login wall (v0.7) | With `REQUIRE_LOGIN: true` in `config.js`, the page opens on a sign-in screen that cannot be dismissed. This is a screen in the browser, so it is a user-experience gate and not real protection by itself: the real protections are the server check below (AI quota) and database row-level security (stored data). Sales files never leave the device either way. |
+| Sign-in for own files (v0.7) | With `REQUIRE_LOGIN: true` in `config.js`, guests can try the sample shop, but analysing their own file asks them to sign in first. This is a check in the browser, so it is a user-experience gate and not real protection by itself: the real protections are the server check below (AI quota) and database row-level security (stored data). Sales files never leave the device either way. |
 | AI endpoint | `REQUIRE_LOGIN=true` in Netlify verifies the user's token with Supabase before any AI call (cached 60 seconds). |
 | Assistant | The server accepts only 3 action kinds and up to 12 candidates with strict id and length checks, builds the prompt itself, and returns only plan items that match a real candidate. Customer names are never sent to the AI. The browser also re-checks every id. Actions run only after the owner taps Approve, and WhatsApp messages are never sent automatically. |
 | Voice | Uses the browser's own speech service (audio may be processed by Google or Microsoft, which the chat tells the user). The microphone permission is limited to this site (`microphone=(self)`). Nothing is recorded or stored by StoreScope. |
@@ -82,3 +82,10 @@ Not claimed: the app is not independently audited or penetration tested.
 | CSP | `connect-src` now also allows `https://*.supabase.co`. Everything else is unchanged. |
 
 Known gaps: rate limits are per warm function instance; khata and sales data are stored unencrypted in the browser on that device; no independent penetration test has been done.
+
+## v0.8 additions (data deletion, usage limits)
+- **Delete my online profile**: Profile tab, "Your data and how long we keep it". The owner can delete the online shop profile and team list (members are removed with it). Sales files and khata stay only on the device until Reset. The sign-in account itself (email) is held by the sign-in service; the project admin removes it on request.
+- **Retention note**: sales and khata stay on the device until reset; the online profile stays until deleted; AI questions are not stored (only token counts are logged); the sign-in email stays until the admin deletes it.
+- **Token counter**: the AI function counts tokens per call (real counts from the provider, estimated when missing), logs one usage line per call, and returns the usage in its reply.
+- **Daily cap**: `DAILY_TOKEN_CAP` (default 150000 per UTC day per server instance). Past the cap the function answers HTTP 429 and the app says the built-in questions still work. The counter is in memory per warm instance, so it is a safety brake, not exact billing.
+- **Test questions**: `StoreScope Test Questions` (PDF and CSV) lists 30 questions with expected results for the team to run on the live site.
