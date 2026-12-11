@@ -181,6 +181,13 @@
       if (r.error) throw r.error;
       members = members.filter((m) => m.id !== id); emit();
     },
+    // Deletes the owner's online shop profile and its team list (the team rows are removed with it). The sign-in account itself cannot be deleted from the browser.
+    async deleteShop() {
+      if (!session || !shop) throw new Error('nothing to delete');
+      const r = await client.from('shops').delete().eq('id', shop.id);
+      if (r.error) throw r.error;
+      shop = null; members = []; emit();
+    },
     isOwner: () => !!(shop && session && shop.owner_id === session.user.id),
   };
   window.SSAuth = api;
