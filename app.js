@@ -1184,6 +1184,30 @@
 
   /* ---------------- live market: weather, news, mandi prices (via our server function) ---------------- */
   const MK = { data: null, busy: false, error: '' };
+  const MKP = { busy: false, res: [], error: '', places: '', items: '' };
+  const defItems = () => (state.biz === 'grocery' || state.biz === 'restaurant' ? 'onion, tomato, potato' : 'onion, tomato, potato');
+  function pricesCard() {
+    const places = MKP.places || String(store.get('storescope.city') || ''), items = MKP.items || defItems();
+    return '<div class="section-title"><h3>' + T('Price check for different places', 'अलग-अलग जगहों के भाव') + '</h3><span class="note-hand">' + T('read by AI from web pages', 'AI ने वेब पेज से पढ़े') + '</span></div>' +
+      '<div class="card"><div class="frow"><label class="field">' + T('Places (up to 3, separated by commas)', 'जगहें (3 तक, कॉमा से अलग)') + '<input id="mpPlaces" maxlength="90" placeholder="Pune, Nashik, Mumbai" value="' + esc(places) + '"></label>' +
+      '<label class="field">' + T('Items (up to 5)', 'चीज़ें (5 तक)') + '<input id="mpItems" maxlength="80" placeholder="onion, tomato, potato" value="' + esc(items) + '"></label>' +
+      '<button class="btn btn-primary btn-sm" type="button" id="mpGo"' + (MKP.busy ? ' disabled' : '') + '>' + (MKP.busy ? T('Checking…', 'देख रहे हैं…') : T('Check prices with AI', 'AI से भाव देखें')) + '</button></div>' +
+      '<p class="hint">' + T('The AI searches the web and lists only prices that a page shows, with links. These are not calculated or verified by StoreScope, so open the source before relying on a price. Only place and item names are sent.', 'AI वेब पर खोजता है और सिर्फ़ वही भाव बताता है जो किसी पेज पर दिखें, लिंक के साथ। StoreScope इन्हें न गिनता है न जाँचता है, इसलिए भरोसा करने से पहले स्रोत खोलें। सिर्फ़ जगह और चीज़ों के नाम जाते हैं।') + '</p>' +
+      (MKP.error ? '<div class="error" role="alert">' + esc(MKP.error) + '</div>' : '') + '</div>' +
+      MKP.res.map((r) => '<div class="card" style="margin-top:10px"><h4>' + esc(r.city) + '</h4>' + (r.text ? '<p style="white-space:pre-line">' + esc(r.text) + '</p>' + (Array.isArray(r.sources) && r.sources.length ? '<p class="small">' + T('Sources: ', 'स्रोत: ') + r.sources.map((x) => '<a href="' + esc(safeUrl(x.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(x.title) + '</a>').join(' · ') + '</p>' : '') : '<p class="hint">' + esc(r.note || T('No prices found.', 'कोई भाव नहीं मिला।')) + '</p>') + '</div>').join('');
+  }
+  async function loadPrices(places, items) {
+    MKP.busy = true; MKP.error = ''; MKP.res = []; renderMarket();
+    try {
+      for (const c of places) {
+        const res = await fetch('/.netlify/functions/market', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: c, prices: true, items }) });
+        if (res.status === 429) throw new Error(T('Too many checks. Please wait a minute.', 'बहुत ज़्यादा जाँच। एक मिनट रुकें।'));
+        if (!res.ok) { MKP.res.push({ city: c, note: T('Not available right now.', 'अभी उपलब्ध नहीं।') }); continue; }
+        MKP.res.push(await res.json()); renderMarket();
+      }
+    } catch (e) { MKP.error = e && e.message && !/^\d+$/.test(e.message) && e.message.length < 80 && !/fetch/i.test(e.message) ? e.message : T('Could not reach the server. This works only on the deployed site.', 'सर्वर नहीं मिला। यह सिर्फ़ चालू साइट पर चलता है।'); }
+    MKP.busy = false; renderMarket();
+  }
   const WX = {
     rain: { tags: ['umbrella', 'raincoat', 'rain', 'poncho', 'gumboot', 'waterproof'], icon: '🌧️' },
     heat: { tags: ['cold drink', 'juice', 'ice', 'cooler', 'fan', 'sunscreen', 'water', 'bottle', 'cap', 'lassi', 'ors', 'soda'], icon: '☀️' },
@@ -1224,6 +1248,7 @@
       '<div class="card"><div class="frow"><label class="field">' + T('Your city', 'आपका शहर') + '<input id="mkCity" maxlength="40" placeholder="Pune" value="' + esc(city) + '"></label><button class="btn btn-primary btn-sm" type="button" id="mkGo"' + (MK.busy ? ' disabled' : '') + '>' + (MK.busy ? T('Loading…', 'लोड हो रहा…') : T('Get live updates', 'लाइव अपडेट लें')) + '</button></div>' +
       '<p class="hint">' + T('Weather forecast (Open-Meteo), news headlines (Google News) and, for grocery and restaurants, mandi prices (data.gov.in, needs a free key). Only the city name is sent, never your sales data. Forecasts can change.', 'मौसम का अनुमान (Open-Meteo), समाचार की हेडलाइन (Google News) और किराना व रेस्टोरेंट के लिए मंडी भाव (data.gov.in, मुफ़्त key चाहिए)। सिर्फ़ शहर का नाम जाता है, आपका बिक्री डेटा कभी नहीं। अनुमान बदल सकते हैं।') + '</p>' +
       (MK.error ? '<div class="error" role="alert">' + esc(MK.error) + '</div>' : '') + '</div>' +
+      pricesCard() +
       (d ? '<p class="hint" style="margin-top:10px">' + T('Updated ', 'अपडेट ') + (MK.at ? MK.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '') + (d.weather && d.weather.city ? ' · ' + esc(d.weather.city) : '') + '</p>' +
         '<div class="section-title"><h3>' + T('Alerts for your shop', 'आपकी दुकान के लिए अलर्ट') + '</h3></div>' +
         (al.length ? al.map((a) => '<div class="alert ' + a.k + '"><span class="ic" aria-hidden="true">' + a.icon + '</span><div><b>' + esc(a.title) + '</b><p style="margin:.2em 0 0">' + esc(a.body) + '</p></div></div>').join('') : '<p class="hint">' + T('No rain, heat or cold alerts in the next 7 days.', 'अगले 7 दिन में बारिश, गर्मी या ठंड का कोई अलर्ट नहीं।') + '</p>') +
@@ -1235,6 +1260,13 @@
   function marketEvents() {
     const root = $('#panel-market');
     root.addEventListener('click', (e) => {
+      if (e.target.closest('#mpGo')) {
+        const pl = $('#mpPlaces').value.split(',').map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean), it = $('#mpItems').value.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+        MKP.places = $('#mpPlaces').value; MKP.items = $('#mpItems').value;
+        if (!pl.length || pl.length > 3 || pl.some((x) => !/^[\p{L} .'-]{2,40}$/u.test(x))) { MKP.error = T('Type 1 to 3 place names (letters only), separated by commas.', '1 से 3 जगहों के नाम कॉमा से अलग लिखें (सिर्फ़ अक्षर)।'); return renderMarket(); }
+        if (!it.length || it.length > 5 || it.some((x) => !/^[a-z ]{2,24}$/.test(x))) { MKP.error = T('Type 1 to 5 item names in English letters, separated by commas.', '1 से 5 चीज़ों के नाम अंग्रेज़ी अक्षरों में, कॉमा से अलग लिखें।'); return renderMarket(); }
+        return loadPrices(pl, it);
+      }
       if (!e.target.closest('#mkGo')) return;
       const c = $('#mkCity').value.trim().replace(/\s+/g, ' ');
       if (!/^[\p{L} .'-]{2,40}$/u.test(c)) { MK.error = T('Please type a city name (letters only).', 'शहर का नाम लिखें (सिर्फ़ अक्षर)।'); return renderMarket(); }
