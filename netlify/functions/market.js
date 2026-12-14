@@ -4,9 +4,38 @@
 // Only a city name and a business type come from the browser. No sales data is ever sent here.
 
 const MAX_BODY = 1000, RATE_WINDOW_MS = 60000, RATE_MAX = 10, CACHE_MS = 10 * 60 * 1000, TIMEOUT_MS = 6000, MAX_TEXT = 300000;
-const ALLOWED_HOSTS = new Set(['geocoding-api.open-meteo.com', 'api.open-meteo.com', 'news.google.com', 'api.data.gov.in']);
+const ALLOWED_HOSTS = new Set(['geocoding-api.open-meteo.com', 'api.open-meteo.com', 'news.google.com', 'api.data.gov.in', 'generativelanguage.googleapis.com']);
 const NEWS_QUERY = { retail: 'retail shop India', grocery: 'grocery kirana India', restaurant: 'restaurant cafe India', pharmacy: 'pharmacy medical store India', bakery: 'bakery sweet shop India', clothing: 'clothing fashion retail India', electronics: 'mobile electronics shop India', salon: 'salon beauty parlour India', other: 'small business India' };
 const hits = new Map(), cache = new Map();
+
+// Optional AI price check: Gemini reads published price pages through Google Search and lists what it found with its sources.
+// These figures are read by AI from the web, not calculated or verified by StoreScope, so the app labels them clearly.
+async function aiPrices(city, items) {
+  const k = process.env.GEMINI_API_KEY;
+  if (!k) return { note: 'AI price check is not set up (needs GEMINI_API_KEY on the server).' };
+  const model = /^[a-z0-9.-]{3,40}$/.test(process.env.GEMINI_GROUND_MODEL || '') ? process.env.GEMINI_GROUND_MODEL : 'gemini-2.5-flash';
+  const prompt = 'Using Google Search, find the latest published wholesale or mandi prices in India for: ' + items.join(', ') + ', for the market nearest to ' + city + '. '
+    + 'Reply with one short line per item in this form: Item: lowest to highest price in rupees per quintal or per kg (market, date, source name). '
+    + 'Only report a price that a real page shows. If you cannot find one, write: Item: not found. Never guess or estimate. Then add one line: Check the source pages before relying on these prices.';
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8500);
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': k },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0, maxOutputTokens: 500 } }),
+    });
+    if (!res.ok) throw new Error('status ' + res.status);
+    const j = await res.json(), cand = j.candidates && j.candidates[0];
+    const text = ((cand && cand.content && cand.content.parts) || []).map((x) => x.text || '').join('').replace(/\*\*/g, '').trim().slice(0, 1500);
+    const chunks = (cand && cand.groundingMetadata && cand.groundingMetadata.groundingChunks) || [];
+    const sources = [];
+    for (const c of chunks) { const w = c.web; if (w && /^https:\/\//.test(w.uri || '') && sources.length < 5) sources.push({ title: String(w.title || 'Source').slice(0, 80), url: String(w.uri).slice(0, 600) }); }
+    if (!text) return { note: 'The AI could not find prices right now.' };
+    if (!sources.length) return { note: 'The AI found no source pages for these prices, so nothing is shown. Try again later.' };
+    return { text, sources };
+  } catch (e) { console.error('ai prices failed', e && e.message); return { note: 'AI price check is not available right now.' }; }
+  finally { clearTimeout(timer); }
+}
 
 const json = (status, obj) => ({
   statusCode: status,
@@ -74,6 +103,15 @@ exports.handler = async (event) => {
 
   const city = String(body.city || '').trim().replace(/\s+/g, ' ');
   if (!/^[\p{L} .'-]{2,40}$/u.test(city)) return json(400, { error: 'Please send a city name.' });
+  if (body.prices === true) {
+    const items = (Array.isArray(body.items) ? body.items : []).map((x) => String(x).trim().toLowerCase().replace(/\s+/g, ' ')).filter((x) => /^[a-z ]{2,24}$/.test(x)).slice(0, 5);
+    if (!items.length) return json(400, { error: 'Please send item names.' });
+    const pk = 'p|' + city.toLowerCase() + '|' + items.join(','), t0 = Date.now(), pc = cache.get(pk);
+    if (pc && t0 - pc.t < 3 * CACHE_MS) return json(200, pc.v);
+    const v = { city, items, ...(await aiPrices(city, items)) };
+    if (v.text) { if (cache.size > 200) cache.clear(); cache.set(pk, { t: t0, v }); }
+    return json(200, v);
+  }
   const type = Object.prototype.hasOwnProperty.call(NEWS_QUERY, body.type) ? body.type : 'retail';
   const key = city.toLowerCase() + '|' + type, now = Date.now(), c = cache.get(key);
   if (c && now - c.t < CACHE_MS) return json(200, c.v);
