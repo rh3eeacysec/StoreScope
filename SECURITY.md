@@ -89,3 +89,8 @@ Known gaps: rate limits are per warm function instance; khata and sales data are
 - **Token counter**: the AI function counts tokens per call (real counts from the provider, estimated when missing), logs one usage line per call, and returns the usage in its reply.
 - **Daily cap**: `DAILY_TOKEN_CAP` (default 150000 per UTC day per server instance). Past the cap the function answers HTTP 429 and the app says the built-in questions still work. The counter is in memory per warm instance, so it is a safety brake, not exact billing.
 - **Test questions**: `StoreScope Test Questions` (PDF and CSV) lists 30 questions with expected results for the team to run on the live site.
+
+## v0.9 addition (AI price check in the Market tab)
+- The owner can type up to 3 places and up to 5 items. The server asks Gemini (with Google Search) for published mandi prices and shows only answers that come with source links (https only).
+- These prices are read by AI from web pages. StoreScope does not calculate or verify them, and the page says so. Only place and item names are sent, never sales data.
+- Inputs are checked (letters only, length limits), results are cached, requests are rate limited, and the key stays on the server (sent in a header, never in the URL).
