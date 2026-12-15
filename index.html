@@ -48,6 +48,7 @@
         <button class="tab" data-tab="feedback"><span class="ti">⭐</span> <span data-i18n="tab_feedback">Feedback</span></button>
         <button class="tab" data-tab="market"><span class="ti">📈</span> <span data-i18n="tab_market">Market</span></button>
         <button class="tab" data-tab="profile"><span class="ti">🏪</span> <span data-i18n="tab_profile">My shop</span></button>
+        <button class="tab" data-tab="about"><span class="ti">ℹ️</span> <span data-i18n="tab_about">About</span></button>
       </nav>
       <div class="top-actions">
         <div class="langbtn" role="group" aria-label="Language / भाषा"><button type="button" id="langEn" data-lang="en" aria-pressed="true">English</button><button type="button" id="langHi" data-lang="hi" aria-pressed="false" lang="hi">हिन्दी</button></div>
@@ -55,6 +56,7 @@
         <button type="button" id="themeBtn" class="iconbtn" aria-label="Switch dark / light mode" data-i18n-attr="aria-label:theme,title:theme" title="Switch dark / light mode">🌙</button>
         <button type="button" id="accountBtn" class="btn btn-ghost" hidden>Sign in</button>
         <select id="datasetSelect" aria-label="Dataset" data-i18n-attr="aria-label:dataset" hidden></select>
+        <select id="reportPeriod" aria-label="Report period" hidden></select>
         <button id="printBtn" class="btn btn-ghost" data-i18n="print" hidden>Print / PDF</button>
         <button id="uploadBtnTop" class="btn btn-ghost" data-i18n="upload_new" hidden>Upload new file</button>
       </div>
@@ -197,6 +199,7 @@
       <div id="panel-feedback" class="panel" hidden></div>
       <div id="panel-market" class="panel" hidden></div>
       <div id="panel-profile" class="panel" hidden></div>
+      <div id="panel-about" class="panel" hidden></div>
     </section>
   </main>
 
