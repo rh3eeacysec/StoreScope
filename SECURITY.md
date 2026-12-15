@@ -94,3 +94,8 @@ Known gaps: rate limits are per warm function instance; khata and sales data are
 - The owner can type up to 3 places and up to 5 items. The server asks Gemini (with Google Search) for published mandi prices and shows only answers that come with source links (https only).
 - These prices are read by AI from web pages. StoreScope does not calculate or verify them, and the page says so. Only place and item names are sent, never sales data.
 - Inputs are checked (letters only, length limits), results are cached, requests are rate limited, and the key stays on the server (sent in a header, never in the URL).
+
+## v1.0 additions (reports, location analysis, About tab)
+- Reports can be daily, weekly or monthly. Figures come from the cleaned rows in code and were checked against an independent calculation.
+- An optional location or branch column gives a "where" breakdown. Location names are merged case-insensitively and shown as text only.
+- New About tab with an accordion of questions and answers (English and Hindi) and a security comparison. The comparison describes what such apps commonly do, not a named product.
