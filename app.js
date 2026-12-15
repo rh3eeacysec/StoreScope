@@ -44,6 +44,7 @@
     unit_cost: ['unit_cost', 'cost', 'cost_price', 'purchase_price'],
     stock_left: ['stock_left', 'stock', 'closing_stock', 'current_stock', 'in_stock'],
     invoice_no: ['invoice_no', 'invoice', 'bill_no', 'order_id', 'invoice_number'],
+    location: ['location', 'branch', 'store', 'outlet', 'area', 'shop_location', 'store_name'],
   };
   const SYN_MAP = {};
   Object.keys(SYN).forEach((k) => SYN[k].forEach((a) => { SYN_MAP[a] = k; }));
@@ -185,7 +186,7 @@
       canon.set(k, best);
     });
 
-    const used = [], excluded = [], seen = new Set();
+    const used = [], excluded = [], seen = new Set(), locCanon = new Map();
     const ex = { date: [], name: [] };
     const st = { total: rows.length, duplicates: 0, dateFixed: 0, nameFixed: 0, badDate: 0, missingQty: 0, missingPrice: 0, nonPositive: 0, missingProduct: 0, cleanAsUploaded: 0, missingStock: 0 };
     const skip = (rowNo, kind, reason, r) => excluded.push({ row: rowNo, kind, reason, raw: r });
@@ -217,7 +218,10 @@
       if (nameChanged) { st.nameFixed++; if (ex.name.length < 3 && !ex.name.some((x) => x[0] === rawProd)) ex.name.push([rawProd, prod]); }
       if (!dp.fixed && !nameChanged) st.cleanAsUploaded++;
       if (stock === null && fields.includes('stock_left')) st.missingStock++;
-      used.push({ idx: i, day: dp.day, product: prod, category: r.category ? String(r.category).trim() : '', qty: q, price: p, cost: c, stock, invoice: inv });
+      const locRaw = r.location == null ? '' : String(r.location).trim().replace(/\s+/g, ' ').slice(0, 40);
+      let loc = '';
+      if (locRaw) { const lk = locRaw.toLowerCase(); if (!locCanon.has(lk)) locCanon.set(lk, locRaw); loc = locCanon.get(lk); }
+      used.push({ idx: i, day: dp.day, product: prod, category: r.category ? String(r.category).trim() : '', qty: q, price: p, cost: c, stock, invoice: inv, loc });
     });
 
     const unique = st.total - st.duplicates;
@@ -247,7 +251,7 @@
       if (r.cost !== null) { k.revC += rev; k.cost += r.qty * r.cost; }
     };
 
-    const P = new Map(), C = new Map();
+    const P = new Map(), C = new Map(), L = new Map();
     const daily = new Map(), weeks = new Map(), wd = Array.from({ length: 7 }, () => ({ rev: 0, days: new Set() }));
     rows.forEach((r) => {
       add(K.all, r);
@@ -260,6 +264,12 @@
       if (r.cost !== null) { o.revC += rev; o.cost += r.qty * r.cost; o.lastCost = r.cost; }
       if (in30(r.day)) { o.u30 += r.qty; o.r30 += rev; } else if (inPrev(r.day)) { o.u60 += r.qty; o.r60 += rev; }
       if (r.stock !== null && (r.day > o.sDay || (r.day === o.sDay && r.idx > o.sIdx))) { o.stock = r.stock; o.sDay = r.day; o.sIdx = r.idx; }
+      if (r.loc) {
+        let lo = L.get(r.loc);
+        if (!lo) { lo = { name: r.loc, rev: 0, units: 0, r30: 0, r60: 0, prod: new Map() }; L.set(r.loc, lo); }
+        lo.rev += rev; lo.units += r.qty; if (in30(r.day)) lo.r30 += rev; else if (inPrev(r.day)) lo.r60 += rev;
+        lo.prod.set(r.product, (lo.prod.get(r.product) || 0) + rev);
+      }
       const cat = r.category || 'Uncategorised';
       C.set(cat, (C.get(cat) || 0) + rev);
       const ws = r.day - ((r.day + 3) % 7);
@@ -274,10 +284,12 @@
     const kfin = (k) => ({ rev: k.rev, units: k.units, orders: k.orders.size, profit: k.revC - k.cost, margin: k.revC > 0 ? ((k.revC - k.cost) / k.revC) * 100 : null, hasCost: k.revC > 0, aov: k.orders.size ? k.rev / k.orders.size : 0 });
     // complete Monday–Sunday weeks only, so a part-week at either end does not look like a crash
     const weekly = Array.from(weeks.entries()).filter(([d]) => d >= minDay && d + 6 <= maxDay).sort((a, b) => a[0] - b[0]).map(([d, w]) => ({ label: dayLabel(d), rev: w.rev, profit: w.revC > 0 ? w.revC - w.cost : null }));
+    const locTotal = Array.from(L.values()).reduce((a, x) => a + x.rev, 0);
+    const locations = L.size >= 2 ? Array.from(L.values()).sort((a, b) => b.rev - a.rev).map((x) => { const tp = Array.from(x.prod.entries()).sort((a, b) => b[1] - a[1])[0]; return { name: x.name, rev: x.rev, units: x.units, share: locTotal > 0 ? (x.rev / locTotal) * 100 : 0, r30: x.r30, r60: x.r60, top: tp ? tp[0] : '' }; }) : null;
     const weekday = wd.map((x, i) => ({ i, name: WEEKDAYS[i], avg: x.days.size ? x.rev / x.days.size : 0, n: x.days.size }));
 
     return {
-      minDay, maxDay, span, hasPrev, daily, products: P, categories: C, weekly, weekday,
+      minDay, maxDay, span, hasPrev, daily, products: P, categories: C, weekly, weekday, locations,
       all: kfin(K.all), k30: kfin(K.k30), k60: kfin(K.k60),
       periodLabel: dayLabel(maxDay - 29) + ' – ' + dayLabel(maxDay),
       prevLabel: dayLabel(maxDay - 59) + ' – ' + dayLabel(maxDay - 30),
@@ -490,7 +502,7 @@
 
   function loadDatasets(ds) {
     state.datasets = ds; state.active = 0; AG.plan = null; AG.state = {}; AG.out = {}; AG.err = '';
-    $('#welcome').hidden = true; $('#app').hidden = false; $('#tabs').hidden = false; $('#chatFab').hidden = false; $('#uploadBtnTop').hidden = false; $('#printBtn').hidden = false;
+    $('#welcome').hidden = true; $('#app').hidden = false; $('#tabs').hidden = false; $('#chatFab').hidden = false; $('#uploadBtnTop').hidden = false; $('#printBtn').hidden = false; $('#reportPeriod').hidden = false;
     fillSelect();
     resetChat(); renderAll(); showTab('week'); window.scrollTo(0, 0);
   }
@@ -507,7 +519,7 @@
     const d = cur();
     $('#bizTitle').textContent = T(cfg().en, cfg().hi) + ' · ' + dname(d);
     $('#bizSub').textContent = d.m.rangeLabel + T(' · ' + d.clean.used.length.toLocaleString('en-IN') + ' rows used of ' + d.clean.stats.total.toLocaleString('en-IN'), ' · ' + d.clean.stats.total.toLocaleString('en-IN') + ' में से ' + d.clean.used.length.toLocaleString('en-IN') + ' लाइनें इस्तेमाल हुईं');
-    killCharts(); renderWeek(); renderNumbers(); renderHealth(); renderOrders(); renderKhata(); renderMessages(); renderFeedback(); renderMarket(); renderProfile();
+    reportOptions(); killCharts(); renderWeek(); renderNumbers(); renderHealth(); renderOrders(); renderKhata(); renderMessages(); renderFeedback(); renderMarket(); renderProfile(); renderAbout();
   }
 
   const ICON = {
@@ -601,6 +613,13 @@
     return '<span class="' + (n > 0.05 ? 'up' : n < -0.05 ? 'down' : 'flat') + '">' + (n > 0.05 ? '▲ ' : n < -0.05 ? '▼ ' : '') + signPct(n) + '</span> <span class="small">' + label + '</span>';
   }
 
+  function locCard(m) {
+    if (!m.locations) return '';
+    const L = m.locations;
+    return '<div class="section-title"><h3>' + T('Where: sales by location', 'कहाँ: जगह के हिसाब से बिक्री') + '</h3><span class="note-hand">' + T('from your location or branch column', 'आपके location या branch कॉलम से') + '</span></div>' +
+      '<div class="card tablewrap"><table><thead><tr><th>' + T('Location', 'जगह') + '</th><th>' + T('Revenue', 'बिक्री') + '</th><th>' + T('Share', 'हिस्सा') + '</th>' + (m.hasPrev ? '<th>' + T('Last 30 days vs before', 'पिछले 30 दिन बनाम पहले') + '</th>' : '') + '<th>' + T('Top product', 'सबसे ऊपर प्रोडक्ट') + '</th></tr></thead><tbody>' +
+      L.map((x) => { const c = pctChange(x.r30, x.r60); return '<tr><td>' + esc(x.name) + '</td><td>' + inr(x.rev) + '</td><td>' + x.share.toFixed(1) + '%</td>' + (m.hasPrev ? '<td>' + (c === null ? '—' : signPct(c)) + '</td>' : '') + '<td>' + esc(x.top) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
   function renderNumbers() {
     const m = cur().m, k = m.hasPrev ? m.k30 : m.all, p = m.hasPrev ? m.k60 : null;
     const lbl = m.hasPrev ? T('vs previous 30 days', 'पिछले 30 दिन से तुलना') : T('all data', 'पूरा डेटा');
@@ -621,6 +640,7 @@
       '<div class="card"><h4>' + T('Average revenue by weekday', 'हर वार की औसत बिक्री') + '</h4><div class="chart-box"><canvas id="chDay" aria-label="' + T('Average revenue by weekday', 'हर वार की औसत बिक्री') + '" role="img"></canvas></div></div>' +
       '<div class="card"><h4>' + T('Revenue by category', 'कैटेगरी के हिसाब से बिक्री') + '</h4><div class="chart-box"><canvas id="chCat" aria-label="' + T('Revenue by category', 'कैटेगरी के हिसाब से बिक्री') + '" role="img"></canvas></div></div>' +
       '</div>' +
+      locCard(m) +
       '<div class="section-title"><h3>' + T('Shelf check: all products', 'शेल्फ़ की जाँच: सारे प्रोडक्ट') + '</h3><span class="note-hand">' + T('days of stock = stock ÷ daily sales (last 30 days)', 'स्टॉक कितने दिन चलेगा = स्टॉक ÷ रोज़ की बिक्री (पिछले 30 दिन)') + '</span></div>' +
       '<div class="card tablewrap"><table><thead><tr><th>' + T('Product', 'प्रोडक्ट') + '</th><th>' + T('Units', 'पीस') + '</th><th>' + T('Revenue', 'बिक्री') + '</th><th>' + T('Last 30d units', 'पिछले 30 दिन के पीस') + '</th><th>' + T('Stock', 'स्टॉक') + '</th><th>' + T('Days of stock', 'कितने दिन चलेगा') + '</th></tr></thead><tbody>' +
       rows.map((r) => '<tr><td>' + esc(r.product) + '</td><td>' + fmt(r.units, 0) + '</td><td>' + inr(r.rev) + '</td><td>' + fmt(r.u30, 0) + '</td><td>' + (r.stock !== null ? fmt(r.stock, 0) : '—') + '</td><td>' + stockCell(r) + '</td></tr>').join('') +
@@ -676,7 +696,7 @@
 
   function showTab(name) {
     $$('.tab').forEach((t) => t.classList.toggle('is-on', t.dataset.tab === name));
-    ['week', 'numbers', 'health', 'orders', 'khata', 'messages', 'feedback', 'market', 'profile'].forEach((n) => { $('#panel-' + n).hidden = n !== name; });
+    ['week', 'numbers', 'health', 'orders', 'khata', 'messages', 'feedback', 'market', 'profile', 'about'].forEach((n) => { $('#panel-' + n).hidden = n !== name; });
   }
 
   /* ---------------- chat (grounded in the data) ---------------- */
@@ -706,6 +726,7 @@
       profit_last30: m.k30.hasCost ? Math.round(m.k30.profit) : null, margin_pct_last30: m.k30.margin !== null ? +m.k30.margin.toFixed(1) : null,
       revenue_all: Math.round(m.all.rev),
       products: prods.sort((a, b) => b.rev - a.rev).slice(0, 15).map((p) => ({ name: p.product, revenue: Math.round(p.rev), units: p.units, units_last30: p.u30, stock: p.stock, days_of_stock: p.cover !== null ? +p.cover.toFixed(1) : null })),
+      locations: m.locations ? m.locations.slice(0, 6).map((x) => ({ name: x.name, revenue: Math.round(x.rev), share_pct: +x.share.toFixed(1) })) : undefined,
       suggested_actions: buildActions(m).map((a) => a.title + ' — ' + a.why),
       next7_estimate: (function () { const f = forecast(m); return f ? { likely_revenue: Math.round(f.mean), low: Math.round(f.lo), high: Math.round(f.hi), note: 'estimate from the average of the last 4 weeks' } : null; })(),
     };
@@ -724,6 +745,11 @@
       const f = forecast(m);
       if (!f) return { html: T('I need at least 4 weeks of sales in your file to estimate the next 7 days.', 'अगले 7 दिन का अंदाज़ा लगाने के लिए फ़ाइल में कम से कम 4 हफ़्ते की बिक्री चाहिए।') };
       return { html: T('Estimate for the next 7 days: about <b>' + inr(f.mean) + '</b>, likely between ' + inr(f.lo) + ' and ' + inr(f.hi) + '. This is an estimate, not a promise.', 'अगले 7 दिन का अंदाज़ा: करीब <b>' + inr(f.mean) + '</b>, यानी ' + inr(f.lo) + ' से ' + inr(f.hi) + ' के बीच। यह अंदाज़ा है, पक्का वादा नहीं।'), src: T('average of your last 4 weeks', 'आपके पिछले 4 हफ़्तों का औसत') };
+    }
+    if (/\bwhere\b|branch|location|outlet|which store|कहाँ|कहां|शाखा/.test(s) || /कौन सी जगह/.test(s)) {
+      if (!m.locations) return { html: T('Your file has no location column, so I cannot say <b>where</b> sales happen. Add a column named <code>location</code> or <code>branch</code> (at least 2 different places) and upload again.', 'आपकी फ़ाइल में जगह का कॉलम नहीं है, इसलिए मैं नहीं बता सकता कि बिक्री <b>कहाँ</b> हो रही है। <code>location</code> या <code>branch</code> नाम का कॉलम जोड़ें (कम से कम 2 अलग जगह) और फिर अपलोड करें।') };
+      const L = m.locations, top = L[0], low = L[L.length - 1];
+      return { html: T('Sales by location: ', 'जगह के हिसाब से बिक्री: ') + '<ul>' + L.slice(0, 6).map((x) => '<li><b>' + esc(x.name) + '</b>: ' + inr(x.rev) + ' (' + x.share.toFixed(1) + '%), ' + T('top product ', 'सबसे ऊपर ') + esc(x.top) + '</li>').join('') + '</ul>' + T('<b>' + esc(top.name) + '</b> brings the most revenue; <b>' + esc(low.name) + '</b> the least.', '<b>' + esc(top.name) + '</b> से सबसे ज़्यादा बिक्री है; <b>' + esc(low.name) + '</b> से सबसे कम।') };
     }
     if (/profit|margin/.test(s) || /मुनाफा|फायदा|मार्जिन|प्रॉफिट/.test(s)) {
       const k = m.hasPrev ? m.k30 : m.all;
@@ -1083,16 +1109,40 @@
   }
 
   /* ---------------- printable weekly report ---------------- */
+  const RP = { v: 'monthly' };
+  function rangeK(rows, a, b) {
+    const k = { rev: 0, revC: 0, cost: 0, units: 0, orders: new Set() }, P = new Map();
+    rows.forEach((r) => {
+      if (r.day < a || r.day > b) return;
+      const rev = r.qty * r.price;
+      k.rev += rev; k.units += r.qty; k.orders.add(r.invoice || 'row' + r.idx);
+      if (r.cost !== null) { k.revC += rev; k.cost += r.qty * r.cost; }
+      P.set(r.product, (P.get(r.product) || 0) + rev);
+    });
+    return { rev: k.rev, units: k.units, orders: k.orders.size, profit: k.revC - k.cost, margin: k.revC > 0 ? ((k.revC - k.cost) / k.revC) * 100 : null, hasCost: k.revC > 0, aov: k.orders.size ? k.rev / k.orders.size : 0, top: Array.from(P.entries()).sort((x, y) => y[1] - x[1]).slice(0, 5) };
+  }
+  function reportOptions() {
+    const sel = $('#reportPeriod'); if (!sel) return;
+    sel.innerHTML = [['daily', 'Daily report', 'रोज़ की रिपोर्ट'], ['weekly', 'Weekly report', 'हफ़्ते की रिपोर्ट'], ['monthly', 'Monthly report', 'महीने की रिपोर्ट']].map((o) => '<option value="' + o[0] + '"' + (RP.v === o[0] ? ' selected' : '') + '>' + T(o[1], o[2]) + '</option>').join('');
+  }
   function buildReport() {
-    const d = cur(), m = d.m, k = m.hasPrev ? m.k30 : m.all, p = m.hasPrev ? m.k60 : null, acts = buildActions(m).slice(0, 8), ord = orderRows(m), kh = khList().filter((e) => pending(e) > 0), today = todayIso();
+    const d = cur(), m = d.m, per = RP.v, len = per === 'daily' ? 1 : per === 'weekly' ? 7 : 30, rows = d.clean.used;
+    const to = m.maxDay, from = to - len + 1, pTo = from - 1, pFrom = pTo - len + 1;
+    const k = rangeK(rows, from, to), p = pFrom >= m.minDay ? rangeK(rows, pFrom, pTo) : null;
+    const plabel = len === 1 ? dayLabel(to) : dayLabel(from) + ' – ' + dayLabel(to);
+    const rtitle = per === 'daily' ? T('Daily report', 'रोज़ की रिपोर्ट') : per === 'weekly' ? T('Weekly report', 'हफ़्ते की रिपोर्ट') : T('Monthly report', 'महीने की रिपोर्ट');
+    const topHtml = k.top.length ? '<h2>' + T('Top products in this period', 'इस दौरान सबसे ऊपर प्रोडक्ट') + '</h2><table><tr><th>' + T('Product', 'प्रोडक्ट') + '</th><th>' + T('Revenue', 'बिक्री') + '</th></tr>' + k.top.map((x) => '<tr><td>' + esc(x[0]) + '</td><td>' + inr(x[1]) + '</td></tr>').join('') + '</table>' : '<p>' + T('No sales in this period.', 'इस दौरान कोई बिक्री नहीं।') + '</p>';
+    const locHtml = m.locations ? '<h2>' + T('Sales by location (whole file)', 'जगह के हिसाब से बिक्री (पूरी फ़ाइल)') + '</h2><table><tr><th>' + T('Location', 'जगह') + '</th><th>' + T('Revenue', 'बिक्री') + '</th><th>' + T('Share', 'हिस्सा') + '</th></tr>' + m.locations.slice(0, 6).map((x) => '<tr><td>' + esc(x.name) + '</td><td>' + inr(x.rev) + '</td><td>' + x.share.toFixed(1) + '%</td></tr>').join('') + '</table>' : '';
+    const acts = buildActions(m).slice(0, 8), ord = orderRows(m), kh = khList().filter((e) => pending(e) > 0), today = todayIso();
     const ch = (a, b) => (p && pctChange(a, b) !== null ? ' (' + signPct(pctChange(a, b)) + ')' : '');
     const tr = (a, b) => '<tr><td>' + a + '</td><td>' + b + '</td></tr>';
     const late = kh.filter((e) => e.due && e.due < today);
     $('#printReport').innerHTML =
-      '<h1>' + esc(shopName() || 'StoreScope') + ' · ' + T('Weekly report', 'हफ़्ते की रिपोर्ट') + '</h1><div class="pm">' + fmtDate(today) + ' · ' + esc(T(cfg().en, cfg().hi)) + ' · ' + esc(dname(d)) + ' · ' + esc(m.rangeLabel) + '</div>' +
+      '<h1>' + esc(shopName() || 'StoreScope') + ' · ' + rtitle + '</h1><div class="pm">' + fmtDate(today) + ' · ' + esc(T(cfg().en, cfg().hi)) + ' · ' + esc(dname(d)) + ' · ' + esc(m.rangeLabel) + '</div>' +
       (function () { const pf = profile(), bits = [pf.gstin ? 'GSTIN ' + pf.gstin : '', pf.city, pf.phone ? T('Phone ', 'फ़ोन ') + pf.phone : '', pf.address].filter(Boolean); return bits.length ? '<div class="pm">' + bits.map(esc).join(' · ') + '</div>' : ''; })() +
-      '<h2>' + T('Key numbers', 'मुख्य आँकड़े') + ' ' + (m.hasPrev ? '(' + esc(m.periodLabel) + ')' : '') + '</h2><table>' +
+      '<h2>' + T('Key numbers', 'मुख्य आँकड़े') + ' ' + '(' + esc(plabel) + (p ? T(', compared with the ' + (len === 1 ? 'day' : len + ' days') + ' before', ', इससे पहले के ' + (len === 1 ? 'दिन' : len + ' दिन') + ' से तुलना') : '') + ')' + '</h2><table>' +
       tr(T('Revenue', 'बिक्री'), inr(k.rev) + ch(k.rev, p && p.rev)) + tr(T('Profit', 'मुनाफ़ा'), k.hasCost ? inr(k.profit) + ch(k.profit, p && p.profit) : '—') + tr(T('Margin', 'मार्जिन'), k.margin !== null ? k.margin.toFixed(1) + '%' : '—') + tr(T('Orders · average order', 'ऑर्डर · औसत ऑर्डर'), fmt(k.orders, 0) + ' · ' + inr(k.aov)) + '</table>' +
+      topHtml + locHtml +
       '<h2>' + T('What to do next', 'आगे क्या करें') + '</h2>' + (acts.length ? '<table><tr><th>' + T('Priority', 'ज़रूरत') + '</th><th>' + T('Action', 'काम') + '</th></tr>' + acts.map((a) => tr(esc(T(PRIO[a.prio][0], PRIO[a.prio][1])), '<b>' + esc(a.title) + '</b><br>' + esc(a.why))).join('') + '</table>' : '<p>' + T('Nothing urgent.', 'कुछ ज़रूरी नहीं।') + '</p>') +
       (ord.length ? '<h2>' + T('Items to reorder', 'जो माल मँगाना है') + '</h2><table><tr><th>' + T('Product', 'प्रोडक्ट') + '</th><th>' + T('Stock', 'स्टॉक') + '</th><th>' + T('Days left', 'कितने दिन') + '</th><th>' + T('Suggested qty', 'सुझाई मात्रा') + '</th></tr>' + ord.map((r) => '<tr><td>' + esc(r.product) + '</td><td>' + fmt(r.stock, 0) + '</td><td>' + fmt(r.cover) + '</td><td>' + r.need + '</td></tr>').join('') + '</table>' : '') +
       (kh.length ? '<h2>' + T('Khata', 'खाता') + '</h2><p>' + T('Pending: ' + inr(kh.reduce((s, e) => s + pending(e), 0)) + ' from ' + kh.length + ' entries. Overdue: ' + late.length + '.', 'बाक़ी: ' + inr(kh.reduce((s, e) => s + pending(e), 0)) + ', ' + kh.length + ' एंट्री से। देरी वाली: ' + late.length + '।') + '</p>' : '') +
@@ -1100,6 +1150,7 @@
       '<p class="pm">' + T('Figures are calculated in code from the uploaded file. Suggestions are ideas backed by your numbers; you make the final call. Data check: ' + d.clean.healthAfter + '% of rows usable.', 'आँकड़े अपलोड की फ़ाइल से कोड ने निकाले हैं। सुझाव आपके आँकड़ों पर आधारित आइडिया हैं; अंतिम फ़ैसला आपका। डेटा जाँच: ' + d.clean.healthAfter + '% लाइनें इस्तेमाल हुईं।') + '</p>';
   }
   function printReport() { buildReport(); window.print(); }
+  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'reportPeriod') { RP.v = e.target.value; } });
 
   /* ---------------- customer feedback analysis (word matching in code) ---------------- */
   const nf = (s) => String(s).toLowerCase().normalize('NFD').replace(/़/g, '');
@@ -1272,6 +1323,47 @@
       if (!/^[\p{L} .'-]{2,40}$/u.test(c)) { MK.error = T('Please type a city name (letters only).', 'शहर का नाम लिखें (सिर्फ़ अक्षर)।'); return renderMarket(); }
       store.set('storescope.city', c); loadMarket(c);
     });
+  }
+
+
+  /* ---------------- about: questions and answers, security comparison ---------------- */
+  const FAQ = [
+    ['What is StoreScope?', 'StoreScope क्या है?', 'A website that helps small shop owners understand their sales and decide what to do next. You upload a sales file, it checks and cleans the data, shows the numbers, and gives a list of actions for the week.', 'एक वेबसाइट जो छोटे दुकानदारों को अपनी बिक्री समझने और आगे क्या करना है यह तय करने में मदद करती है। आप बिक्री की फ़ाइल डालते हैं, यह डेटा जाँचकर साफ़ करती है, आँकड़े दिखाती है और हफ़्ते के काम की लिस्ट देती है।'],
+    ['Who is it for?', 'यह किसके लिए है?', 'Small businesses without an analyst: retail and grocery shops, bakeries, restaurants, pharmacies, clothing and electronics shops, salons and similar. Choose your business type at the top.', 'बिना एनालिस्ट वाले छोटे व्यापार: रिटेल और किराना दुकानें, बेकरी, रेस्टोरेंट, फ़ार्मेसी, कपड़े और इलेक्ट्रॉनिक्स की दुकानें, सैलून आदि। ऊपर से अपनी दुकान का प्रकार चुनें।'],
+    ['Which file can I upload?', 'कौन सी फ़ाइल डाल सकते हैं?', 'A CSV or Excel (.xlsx) file, up to 5 MB and 10,000 rows. It needs date, product, quantity and unit price. Unit cost, stock left, category, invoice number and a location or branch column are optional and unlock profit, stock advice and location analysis. If you add several files, the app asks whether to merge them or keep them separate.', 'CSV या Excel (.xlsx) फ़ाइल, 5 MB और 10,000 पंक्तियों तक। इसमें तारीख़, प्रोडक्ट, मात्रा और दाम चाहिए। लागत, बचा स्टॉक, कैटेगरी, बिल नंबर और जगह या ब्रांच का कॉलम वैकल्पिक है और इनसे मुनाफ़ा, स्टॉक की सलाह और जगह का विश्लेषण मिलता है। कई फ़ाइलें डालने पर ऐप पूछता है कि जोड़ें या अलग रखें।'],
+    ['Where does my data go?', 'मेरा डेटा कहाँ जाता है?', 'Your sales file and khata stay in your own browser, on your device. They are not uploaded to our server. Only the shop profile and team list are stored online, and only if you sign in. The AI receives totals and product names, never customer names.', 'आपकी बिक्री की फ़ाइल और खाता आपके अपने ब्राउज़र में, आपके डिवाइस पर रहते हैं। ये हमारे सर्वर पर नहीं जाते। सिर्फ़ दुकान की प्रोफ़ाइल और टीम की सूची ऑनलाइन रहती है, और वह भी तभी जब आप साइन इन करें। AI को सिर्फ़ कुल आँकड़े और प्रोडक्ट के नाम मिलते हैं, ग्राहकों के नाम कभी नहीं।'],
+    ['Does the AI do the calculations?', 'क्या AI हिसाब करता है?', 'No. Code does every calculation, so figures are exact. AI only explains numbers that code has already worked out, and drafts messages.', 'नहीं। हर हिसाब कोड करता है, इसलिए आँकड़े सटीक रहते हैं। AI सिर्फ़ उन आँकड़ों को समझाता है जो कोड निकाल चुका है, और संदेश के मसौदे बनाता है।'],
+    ['Can the AI give a wrong number?', 'क्या AI ग़लत संख्या बता सकता है?', 'The app checks every figure in an AI answer against your data. If a figure does not match, the answer is held back and you see a safe message instead. Common questions are also answered by the app itself, with no AI. A green tag shows when every figure matched.', 'ऐप AI के जवाब की हर संख्या को आपके डेटा से मिलाता है। मेल न खाए तो जवाब रोक दिया जाता है और उसकी जगह सुरक्षित संदेश दिखता है। आम सवालों के जवाब ऐप ख़ुद देता है, बिना AI के। जब हर संख्या मेल खाए तो हरा निशान दिखता है।'],
+    ['What can I ask the chatbot?', 'चैटबॉट से क्या पूछ सकते हैं?', 'Only questions about your business data: what sold most, why sales fell, what is running low, profit, the best day, where sales come from, and what to do this week. It refuses other topics such as weather or general knowledge.', 'सिर्फ़ अपने व्यापार के डेटा के सवाल: क्या सबसे ज़्यादा बिका, बिक्री क्यों गिरी, क्या कम बचा है, मुनाफ़ा, सबसे अच्छा दिन, बिक्री कहाँ से आती है, और इस हफ़्ते क्या करें। मौसम या सामान्य ज्ञान जैसे दूसरे विषयों से मना करता है।'],
+    ['What is the to-do board?', 'काम की लिस्ट (to-do board) क्या है?', 'On the This week tab, the app turns its advice into cards: restock this item, put that slow item on offer, prepare for a festival. Each card shows the reason and numbers. You move cards between To do, Doing, Done and Skipped, and a bar shows your progress. Nothing happens automatically; you decide.', 'This week टैब पर ऐप अपनी सलाह को कार्ड बना देता है: यह माल मँगाओ, उस धीमे माल पर ऑफ़र दो, त्योहार की तैयारी करो। हर कार्ड में कारण और आँकड़े होते हैं। आप कार्ड को करना है, हो रहा है, हो गया और छोड़ा में खिसकाते हैं, और बार से प्रगति दिखती है। कुछ भी अपने आप नहीं होता, फ़ैसला आपका है।'],
+    ['What are Khata and the UPI QR?', 'खाता और UPI QR क्या हैं?', 'Khata is a simple credit book: who owes how much and until when. For any pending amount you can show a UPI QR so the customer pays you directly. The app never touches the money. You can lock the khata with a passphrase.', 'खाता एक सीधी उधारी की बही है: किसे कितना देना है और कब तक। बाक़ी रक़म के लिए आप UPI QR दिखा सकते हैं ताकि ग्राहक सीधे आपको भुगतान करे। ऐप पैसे को छूता तक नहीं। खाते को पासफ़्रेज़ से लॉक कर सकते हैं।'],
+    ['Which reports can I get?', 'कौन सी रिपोर्ट मिल सकती हैं?', 'Daily, weekly and monthly reports. Pick one next to the Print / PDF button. Each shows revenue, profit, top products, what to do next, items to reorder and khata, compared with the previous day, week or 30 days.', 'रोज़, हफ़्ते और महीने की रिपोर्ट। Print / PDF बटन के पास से चुनें। हर रिपोर्ट में बिक्री, मुनाफ़ा, ऊपर के प्रोडक्ट, आगे क्या करें, मँगाने वाला माल और खाता होता है, पिछले दिन, हफ़्ते या 30 दिन से तुलना के साथ।'],
+    ['Which languages work?', 'कौन सी भाषाएँ चलती हैं?', 'English and Hindi, for text and voice questions. Voice depends on your browser and works best in Chrome.', 'अंग्रेज़ी और हिंदी, लिखकर और बोलकर पूछने के लिए। बोलना आपके ब्राउज़र पर निर्भर है और Chrome में सबसे अच्छा चलता है।'],
+    ['Why do I need to sign in?', 'साइन इन क्यों करना पड़ता है?', 'Anyone can try the sample shop. To analyse your own file and use the AI, you sign in. This keeps the AI from being used by the whole internet, and lets you keep a shop profile and add team members.', 'सैंपल दुकान कोई भी आज़मा सकता है। अपनी फ़ाइल का विश्लेषण और AI इस्तेमाल करने के लिए साइन इन चाहिए। इससे AI का दुरुपयोग रुकता है, और आप दुकान की प्रोफ़ाइल रख सकते हैं और टीम के सदस्य जोड़ सकते हैं।'],
+    ['How do I delete my data?', 'अपना डेटा कैसे मिटाऊँ?', 'On the My shop tab, "Delete my online profile" removes your profile and team list. Reset clears the sales files and khata from this device. Your sign-in email is held by the sign-in service and the project admin removes it on request.', 'My shop टैब में "Delete my online profile" आपकी प्रोफ़ाइल और टीम की सूची हटा देता है। Reset इस डिवाइस से बिक्री की फ़ाइलें और खाता मिटा देता है। साइन-इन का ईमेल साइन-इन सेवा के पास रहता है और प्रोजेक्ट एडमिन माँगने पर हटाता है।'],
+    ['What is not built yet?', 'अभी क्या नहीं बना है?', 'Only CSV and Excel files are read (not PDFs or photos). Only English and Hindi. "Where" analysis needs a location or branch column in your file. The exact mandi price table needs a government key; the AI price check reads published prices and shows its sources, but StoreScope does not verify them. Daily-level analysis depends on how much history your file has.', 'सिर्फ़ CSV और Excel फ़ाइलें पढ़ी जाती हैं (PDF या फ़ोटो नहीं)। सिर्फ़ अंग्रेज़ी और हिंदी। "कहाँ" का विश्लेषण आपकी फ़ाइल में location या branch कॉलम माँगता है। मंडी भाव की सटीक तालिका के लिए सरकारी key चाहिए; AI भाव-जाँच प्रकाशित भाव पढ़कर स्रोत दिखाती है, पर StoreScope उन्हें जाँचता नहीं। दिन के स्तर का विश्लेषण इस पर निर्भर है कि फ़ाइल में कितना इतिहास है।'],
+  ];
+  const CMP = [
+    ['Your sales file', 'आपकी बिक्री की फ़ाइल', 'Usually uploaded and stored on the company\'s servers.', 'अक्सर कंपनी के सर्वर पर अपलोड होकर रखी जाती है।', 'Read inside your browser. It is not uploaded; it stays on your device.', 'आपके ब्राउज़र में ही पढ़ी जाती है। अपलोड नहीं होती, आपके डिवाइस पर रहती है।'],
+    ['What a breach could expose', 'हैक होने पर क्या खुल सकता है', 'Every customer\'s sales files in one place.', 'सब ग्राहकों की बिक्री की फ़ाइलें एक ही जगह।', 'No sales files on the server. Only shop profiles and team lists.', 'सर्वर पर बिक्री की फ़ाइलें नहीं। सिर्फ़ दुकान की प्रोफ़ाइल और टीम की सूची।'],
+    ['AI keys', 'AI की चाबियाँ', 'Sometimes placed in the app or shared widely.', 'कभी-कभी ऐप में रख दी जाती हैं या ज़्यादा लोगों में बँट जाती हैं।', 'Held only in server settings. The app also refuses a secret database key.', 'सिर्फ़ सर्वर की सेटिंग में रहती हैं। ऐप गुप्त डेटाबेस key को भी मना कर देता है।'],
+    ['Who can read a shop\'s data', 'किसी दुकान का डेटा कौन पढ़ सकता है', 'Depends on the app code alone.', 'सिर्फ़ ऐप के कोड पर निर्भर।', 'Database rules (row-level security) decide, so one shop cannot read another even if the app code had a bug.', 'डेटाबेस के नियम (row-level security) तय करते हैं, इसलिए ऐप के कोड में चूक हो तब भी एक दुकान दूसरी का डेटा नहीं पढ़ सकती।'],
+    ['Passwords', 'पासवर्ड', 'Varies by app.', 'ऐप के हिसाब से अलग।', 'Handled by a sign-in service that stores them hashed, never in plain text.', 'साइन-इन सेवा सँभालती है जो उन्हें hash करके रखती है, सादे पाठ में कभी नहीं।'],
+    ['AI giving wrong numbers', 'AI का ग़लत संख्या बताना', 'AI often does the maths itself and can be wrong.', 'AI अक्सर ख़ुद हिसाब करता है और ग़लत हो सकता है।', 'Code does the maths. Every figure in an AI answer is checked against the data first.', 'हिसाब कोड करता है। AI के जवाब की हर संख्या पहले डेटा से मिलाई जाती है।'],
+    ['Tricking the AI (prompt injection)', 'AI को चकमा देना (prompt injection)', 'Often left to the AI to resist.', 'अक्सर AI के भरोसे छोड़ा जाता है।', 'Prompts are built on the server, product names and user text are treated as data, off-topic questions are refused, and the AI can only suggest from a fixed set of actions.', 'प्रॉम्प्ट सर्वर पर बनते हैं, प्रोडक्ट के नाम और यूज़र का पाठ डेटा माना जाता है, विषय से बाहर के सवाल मना हैं, और AI सिर्फ़ तय सूची की कार्रवाइयाँ सुझा सकता है।'],
+    ['Malicious files and exports', 'हानिकारक फ़ाइलें और एक्सपोर्ट', 'Rarely handled.', 'कम ही सँभाला जाता है।', 'Size and row limits, escaped text on screen, and spreadsheet formula injection blocked on export.', 'साइज़ और पंक्तियों की सीमा, स्क्रीन पर सुरक्षित पाठ, और एक्सपोर्ट में स्प्रेडशीट formula injection रोका गया है।'],
+    ['Abuse and runaway cost', 'दुरुपयोग और बेक़ाबू ख़र्च', 'Often no limit.', 'अक्सर कोई सीमा नहीं।', 'Sign-in for AI, rate limits and a daily token limit.', 'AI के लिए साइन-इन, रेट लिमिट और रोज़ की token सीमा।'],
+    ['Your control over your data', 'आपके डेटा पर आपका नियंत्रण', 'Deleting may need a support request.', 'हटाने के लिए सपोर्ट को कहना पड़ सकता है।', 'A "Delete my online profile" button, a retention note, a passphrase lock for the khata and a Reset button.', '"Delete my online profile" बटन, डेटा कितने समय रहता है इसका नोट, खाते का पासफ़्रेज़ लॉक और Reset बटन।'],
+  ];
+  function renderAbout() {
+    const el = $('#panel-about'); if (!el) return;
+    el.innerHTML =
+      '<div class="section-title"><h3>' + T('About StoreScope: questions and answers', 'StoreScope के बारे में: सवाल और जवाब') + '</h3></div>' +
+      '<div class="faq">' + FAQ.map((f) => '<details><summary>' + esc(T(f[0], f[1])) + '</summary><div class="ans"><p>' + esc(T(f[2], f[3])) + '</p></div></details>').join('') + '</div>' +
+      '<div class="section-title" style="margin-top:22px"><h3>' + T('How StoreScope compares on security', 'सुरक्षा में StoreScope की तुलना') + '</h3></div>' +
+      '<div class="card tablewrap cmpwrap"><table class="cmp"><thead><tr><th></th><th>' + T('A typical cloud analysing app', 'आम क्लाउड एनालिसिस ऐप') + '</th><th>StoreScope</th></tr></thead><tbody>' +
+      CMP.map((r) => '<tr><td>' + esc(T(r[0], r[1])) + '</td><td>' + esc(T(r[2], r[3])) + '</td><td>' + esc(T(r[4], r[5])) + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<p class="hint" style="margin-top:10px">' + T('The left column describes what such apps commonly do, not a specific product. StoreScope has not had an independent security test yet.', 'बाएँ कॉलम में वह है जो ऐसे ऐप आम तौर पर करते हैं, किसी ख़ास प्रोडक्ट के बारे में नहीं। StoreScope का अभी कोई स्वतंत्र सुरक्षा परीक्षण नहीं हुआ है।') + '</p>';
   }
 
   /* ---------------- read aloud (browser text-to-speech, English and Hindi) ---------------- */
