@@ -5,7 +5,7 @@
   'use strict';
   var HI = {
     title: 'StoreScope · आपकी बिक्री की शीट, अब काम की लिस्ट',
-    tab_profile: 'मेरी दुकान', tab_orders: 'ऑर्डर', tab_khata: 'खाता', tab_messages: 'संदेश', tab_feedback: 'राय', tab_market: 'बाज़ार',
+    tab_profile: 'मेरी दुकान', tab_orders: 'ऑर्डर', tab_khata: 'खाता', tab_messages: 'संदेश', tab_feedback: 'राय', tab_market: 'बाज़ार', tab_about: 'जानकारी',
     print: 'प्रिंट / PDF', biztype: 'दुकान का प्रकार', theme: 'डार्क / लाइट मोड बदलें',
     bubble: 'जल्दी सार चाहिए? मुझसे कुछ भी पूछिए!', sample_xlsx: 'नमूना Excel लें',
     why_h: 'StoreScope अलग क्यों है',
