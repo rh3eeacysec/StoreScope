@@ -221,7 +221,9 @@ exports.handler = async (event) => {
   const langRule = body.lang === 'hi' ? '\nReply in simple everyday Hindi (Devanagari). Keep product names and numbers as they are. Avoid hard or formal words.' : '';
 
   const agentLang = body.lang === 'hi' ? '\nWrite each "why" in simple everyday Hindi (Devanagari).' : '';
-  const sys = rewrite ? REWRITE : task === 'agent' ? AGENT + agentLang : SYSTEM + langRule;
+  const DEEP = '\nThis is an analysis request. Instead of rule 10 you may write up to five short lines, each starting with "- ". Cover what happened, the likely reason ONLY if the data shows it, and one clear next step. Use only figures from the VERIFIED DATA. Never invent a reason that the data does not show.';
+  const deep = body.deep === true && task === 'ask';
+  const sys = rewrite ? REWRITE : task === 'agent' ? AGENT + agentLang : SYSTEM + langRule + (deep ? DEEP : '');
   const user = rewrite ? '<<<MESSAGE\n' + question + '\nMESSAGE>>>'
     : task === 'agent' ? 'VERIFIED DATA (JSON):\n' + summary + '\n\nCANDIDATES (JSON):\n' + JSON.stringify(cands) + '\n\nChoose the plan now.'
     : 'VERIFIED DATA (JSON):\n' + summary + '\n\nOWNER QUESTION: ' + question;
@@ -242,7 +244,7 @@ exports.handler = async (event) => {
       if (task === 'agent') { const plan = readPlan(text, cands); if (plan) return json(200, { plan, via: prov.name, usage: used }); continue; }
       if (text) {
         if (task === 'ask' && !figuresGrounded(text, body.summary, question)) { rejected++; continue; } // a figure that is not in the data: try the next provider
-        return json(200, { answer: text.slice(0, 1200), via: prov.name, checked: task === 'ask', usage: used });
+        return json(200, { answer: text.slice(0, deep ? 1500 : 1200), via: prov.name, checked: task === 'ask', usage: used });
       }
     } catch (e) { console.error('AI provider failed', prov.name, e && e.message); }
   }
