@@ -1,10 +1,8 @@
 # StoreScope
 
-AI decisions for small businesses. Upload a sales CSV and StoreScope checks the data, **calculates every figure in code**, and turns the results into a to-do board. AI only explains verified numbers.
+An AI business assistant for small shops. Bring a sales file (or a photo of it) and StoreScope cleans the data, **calculates every figure in code**, and tells the owner what to do this week. It also helps with marketing (captions, posters, a posting plan) and with planned customer messages. AI only explains verified numbers.
 
-All sample data in `data/` is made up.
-
-**Live site:** 
+Team InsightX · Retail, Marketing & Customer Experience. All sample data in `data/` and `demo-files/` is made up.
 
 ## Architecture
 
@@ -16,19 +14,23 @@ Sales files and khata stay on the owner's device. Netlify hosts the site and two
 
 | Criterion (weight) | How the project delivers it |
 |---|---|
-| AI Utilization (20%) | AI is used where it helps and kept away from where it can fail. Code calculates every number; Gemini and Groq turn verified figures into plain English or Hindi answers, rewrite WhatsApp messages, and propose a "Today's plan" the owner approves. The server builds the prompts, accepts only fixed action types, throws away anything not in the real candidate list, and switches provider if one fails. |
+| AI Utilization (20%) | AI is used where it helps and kept away from where it can fail. Code calculates every number; Gemini and Groq turn verified figures into plain English or Hindi answers, rewrite WhatsApp messages, and propose a "Today's plan" the owner approves. The server builds the prompts, accepts only fixed action types, throws away anything not in the real candidate list, checks that every figure in an answer matches the verified data before showing it, and switches provider if one fails. |
 | Problem Understanding and Solution Fit (15%) | Built for small shops that cannot afford an analyst: weekly to-do list, restock and slow-stock alerts, khata (udhaar) tracker, UPI QR, WhatsApp drafts, festival ideas, simple Hindi, voice and read-aloud, offline mode. Nine business types. |
-| Functionality and Prototype Execution (10%) | Working site with upload (CSV and Excel), data check and cleaning preview, dashboard, forecast, khata, feedback analysis, market tab, sign-in and team. 75 automated browser checks and server tests pass. Not yet verified: live AI answers, live market data and real sign-in on the deployed site. |
+| Functionality and Prototype Execution (10%) | Working site with upload (CSV, Excel, TSV, TXT, JSON and photos), data check and cleaning report, dashboard, Normal and Predictive analysis with a Daily/Weekly/Monthly/Yearly view, marketing tab, calendar, khata, feedback analysis, market tab and sign-in. Automated browser and server tests pass. Not yet verified: live AI answers, live market data, real sign-in on the deployed site and photos of real handwriting. |
 | Innovation and Creativity (10%) | Code-calculates / AI-explains split, approve-first AI assistant, next-7-days estimate with a range, khata with optional passphrase encryption, data stays on the device, Hindi voice. |
 | UX/UI (10%) | One clear first page ("Try the sample shop" next to "Sign in"), simple Hindi and English, dark mode with checked contrast, mobile layout, big readable cards. Still needs feedback from real shop owners. |
 | Presentation and Communication (20%) | Docs in this repo (README, DEPLOY, SECURITY), an architecture diagram, a plain-language Q&A and a security report. The presentation itself is delivered by the team. |
-| Team Collaboration and Role Ownership (15%) | Systems Hacker role: architecture, build, security, deployment and testing, with features requested by the team (login and team members, GST profile, voice, cleaning preview, feedback question, market alerts, khata). |
+| Team Collaboration and Role Ownership (15%) | Systems Hacker role: architecture, build, security, deployment and testing, with features requested by the team (data cleaning view, Normal and Predictive analysis, marketing tab, calendar, sidebar, photo upload, reports). |
 
 ## About the developer
 
-**Rhea Prajapati**: Systems Hacker on a 7-person HBSU team in the Campus2Nation AI Business Symposium. Responsible for the system: architecture, build, security, deployment and testing of StoreScope.
+**Rhea Prajapati**: Systems Hacker on Team InsightX in the HBSU Campus2Nation AI Business Symposium.
 
-Built with an AI coding assistant (Claude) for drafting and testing code, with every decision, feature request and review made by the developer. Contact: add your email or LinkedIn here.
+Responsible for the system: architecture, build, security, deployment and testing of StoreScope.
+
+AI-assisted development was used for code drafting and testing, while the developer independently directed the project, defined requirements, made all design and implementation decisions, and reviewed the final output.
+
+
 
 ## Folder layout
 ```
@@ -43,12 +45,14 @@ storescope/
 ├── sw.js                      offline mode (service worker)
 ├── netlify.toml               hosting settings and security headers
 ├── StoreScope Architecture.png  architecture diagram (shown in this README)
-├── README.md, SECURITY.md
+├── README.md, SECURITY.md, DEPLOY.md
 ├── .gitignore, .env.example   keeps secrets out of Git; names of the secrets
 ├── favicon.svg / .ico / -32.png, apple-touch-icon.png, icon-512.png
 ├── fonts/                     Hindi font saved locally (Noto Sans Devanagari, OFL licence)
 ├── lib/                       third-party code saved locally (papaparse, chart, read-excel-file, qrcode, supabase)
+│   └── ocr/                   Tesseract.js and English language data (photo reading, runs on the device)
 ├── data/                      sample_retail (csv, js, xlsx) and sample_feedback.csv
+├── demo-files/                made-up sample shops (kirana, homemade skincare) to try the upload
 ├── supabase/schema.sql        database tables and security rules
 └── netlify/functions/
     ├── chat.js                AI helper (holds the secret keys)
@@ -85,9 +89,20 @@ Use made-up or anonymised data only. Free-tier data may be used by the AI provid
 
 Required columns: `date`, `product`, `quantity`, `unit_price`.
 Optional: `unit_cost`, `stock_left`, `invoice_no`, `category`.
-Limits: CSV only, 5 MB and 10,000 rows per file. Several files can be merged or kept separate.
+Limits: files up to 5 MB and 10,000 rows (photos up to 25 MB). Accepted: CSV, Excel (.xlsx), TSV, TXT, JSON, and JPG, PNG or WebP photos. HEIC, PDF and old .xls are not supported. Several files can be merged or kept separate.
 
-## What is built (v0.5)
+## What is built (v1.0)
+
+The pages are in a sidebar: Data Safai (data cleaning), Hisaab (analysis), Sujhav (this week), Tyohaar (festivals), Marketing, Calendar, and under them Maal, Khata, WhatsApp, Customer Feedback, Bazaar, Meri Dukaan and Info.
+
+- **Data Safai:** a banner on the main pages shows rows used, fixed, removed and left out, with downloads as CSV or Excel
+- **Hisaab:** Normal and Predictive analysis, a Daily, Weekly, Monthly and Yearly view, and short AI summary cards (every figure is checked against the data)
+- **Marketing:** caption maker, poster maker (4 styles, 5 colour themes, PNG download), next-month outlook and a posting timetable
+- **Calendar:** plan WhatsApp or email messages by date, get a reminder, review once and send with one tap (the owner always presses send). Add to phone or Google Calendar with an `.ics` file. The customer list stays on the device. Fully automatic sending is not built: it needs the WhatsApp Business Platform, approved templates and customer consent
+- **Photos:** a photo of a sales sheet is read on the device (Tesseract.js) and the owner checks the text before it is used
+- **Draggable assistant** button, hover tips on every button, Hindi and English
+
+### Earlier features (v0.5)
 
 - Upload CSV or Excel (.xlsx) with limits, merge-or-separate prompt for several files
 - Data check: standardises dates, merges product-name variants, removes duplicates, leaves out missing or invalid rows (never guesses), shows a score. Download the cleaned CSV or the list of left-out rows
