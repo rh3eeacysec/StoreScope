@@ -39,16 +39,22 @@
         <span>StoreScope</span>
       </a>
       <nav id="tabs" class="tabs" hidden aria-label="Sections">
-        <button class="tab is-on" data-tab="week"><span class="ti">✦</span> <span data-i18n="tab_week">This week</span></button>
-        <button class="tab" data-tab="numbers"><span class="ti">₹</span> <span data-i18n="tab_numbers">Numbers</span></button>
-        <button class="tab" data-tab="health"><span class="ti">✓</span> <span data-i18n="tab_health">Data check</span></button>
-        <button class="tab" data-tab="orders"><span class="ti">📦</span> <span data-i18n="tab_orders">Orders</span></button>
-        <button class="tab" data-tab="khata"><span class="ti">📒</span> <span data-i18n="tab_khata">Khata</span></button>
-        <button class="tab" data-tab="messages"><span class="ti">💬</span> <span data-i18n="tab_messages">Messages</span></button>
-        <button class="tab" data-tab="feedback"><span class="ti">⭐</span> <span data-i18n="tab_feedback">Feedback</span></button>
-        <button class="tab" data-tab="market"><span class="ti">📈</span> <span data-i18n="tab_market">Market</span></button>
-        <button class="tab" data-tab="profile"><span class="ti">🏪</span> <span data-i18n="tab_profile">My shop</span></button>
-        <button class="tab" data-tab="about"><span class="ti">ℹ️</span> <span data-i18n="tab_about">About</span></button>
+        <button class="tab" data-tab="health"><span class="ti">✓</span> <span data-i18n="tab_health">Data Safai</span></button>
+        <button class="tab" data-tab="numbers"><span class="ti">₹</span> <span data-i18n="tab_numbers">Hisaab</span></button>
+        <button class="tab is-on" data-tab="week"><span class="ti">✦</span> <span data-i18n="tab_week">Sujhav</span></button>
+        <button class="tab" data-tab="festival"><span class="ti">🪔</span> <span data-i18n="tab_festival">Tyohaar</span></button>
+        <button class="tab" data-tab="marketing"><span class="ti">📣</span> <span data-i18n="tab_marketing">Marketing</span></button>
+        <button class="tab" data-tab="calendar"><span class="ti">📅</span> <span data-i18n="tab_calendar">Calendar</span></button>
+        <span class="more"><button class="tab" id="moreBtn" type="button" aria-expanded="false" aria-haspopup="true"><span class="ti">⋯</span> <span data-i18n="tab_more">More</span> ▾</button>
+          <div id="moreMenu" class="moremenu" hidden>
+            <button class="tab" data-tab="orders"><span class="ti">📦</span> <span data-i18n="tab_orders">Maal</span></button>
+            <button class="tab" data-tab="khata"><span class="ti">📒</span> <span data-i18n="tab_khata">Khata</span></button>
+            <button class="tab" data-tab="messages"><span class="ti">💬</span> <span data-i18n="tab_messages">WhatsApp</span></button>
+            <button class="tab" data-tab="feedback"><span class="ti">⭐</span> <span data-i18n="tab_feedback">Customer Feedback</span></button>
+            <button class="tab" data-tab="market"><span class="ti">📈</span> <span data-i18n="tab_market">Bazaar</span></button>
+            <button class="tab" data-tab="profile"><span class="ti">🏪</span> <span data-i18n="tab_profile">Meri Dukaan</span></button>
+            <button class="tab" data-tab="about"><span class="ti">ℹ️</span> <span data-i18n="tab_about">Info</span></button>
+          </div></span>
       </nav>
       <div class="top-actions">
         <div class="langbtn" role="group" aria-label="Language / भाषा"><button type="button" id="langEn" data-lang="en" aria-pressed="true">English</button><button type="button" id="langHi" data-lang="hi" aria-pressed="false" lang="hi">हिन्दी</button></div>
@@ -80,7 +86,7 @@
       <div class="hero">
         <p class="eyebrow"><span class="dotty"></span> <span data-i18n="eyebrow">AI decisions for small businesses</span></p>
         <h1 data-i18n-html="h1">Turn your sales sheet into a <span class="mark">to-do list</span> for the week.</h1>
-        <p class="lede" data-i18n-html="lede">Upload your sales file. StoreScope checks it for mistakes and tells you <b>what to restock</b>, <b>what is slowing down</b> and <b>what to get ready for</b>. Every number is calculated exactly by code, then AI explains it in plain words and suggests your next move, so you can trust it and act fast.</p>
+        <p class="lede" data-i18n-html="lede">Upload your sales file. StoreScope cleans it and tells you <b>what to restock</b>, <b>what is not selling</b> and <b>what to do this week</b>.</p>
 
         <div class="steps" aria-label="How it works" data-i18n-attr="aria-label:howitworks">
           <div class="step"><span class="n">1</span><b data-i18n="s1b">Upload</b><small data-i18n="s1s">your sales CSV</small></div>
@@ -93,19 +99,18 @@
         <div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose CSV files or drop them here" data-i18n-attr="aria-label:drop_aria">
           <span class="ribbon" data-i18n="ribbon">Start here</span>
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0F5C4D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
-          <p class="drop-t" data-i18n-html="drop_t"><strong>Drop your sales CSV or Excel file here</strong> or click to choose</p>
-          <p class="small" data-i18n-html="drop_s">Needs <code>date</code> · <code>product</code> · <code>quantity</code> · <code>unit_price</code>. Up to 5 MB or 10,000 rows. CSV or Excel (.xlsx). You can add several files.</p>
+          <p class="drop-t" data-i18n-html="drop_t"><strong>Drop your sales file or photo here</strong> or click to choose</p>
+          <p class="small" data-i18n-html="drop_s">CSV, Excel, TSV, TXT, JSON or a clear photo (JPG/PNG), files up to 5 MB, photos up to 25 MB. Needs <code>date</code> · <code>product</code> · <code>quantity</code> · <code>unit_price</code>.</p>
           <p id="dropLock" class="small" hidden></p>
-          <input id="fileInput" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
+          <input id="fileInput" type="file" accept=".csv,.tsv,.txt,.json,.xlsx,.jpg,.jpeg,.png,.webp,text/csv,application/json,image/*,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
         </div>
 
         <div class="cta-row">
           <button id="sampleBtn" class="btn btn-primary" data-i18n="sample_btn">Try the sample shop →</button>
           <button id="welcomeSignIn" type="button" class="btn btn-ghost" hidden>Sign in to use your own file</button>
-          <a class="btn btn-ghost" href="data/sample_retail.csv" download data-i18n="sample_csv">Get the sample CSV</a>
-          <a class="btn btn-ghost" href="data/sample_retail.xlsx" download data-i18n="sample_xlsx">Get the sample Excel</a>
+          
         </div>
-        <p class="small privacy" data-i18n="privacy">🔒 Your file is read inside your browser. If you ask the helper a question, only summary figures (never your raw file) are sent. The sample shop is made up.</p>
+        <p class="small privacy" data-i18n="privacy">🔒 Your file stays in your browser. The sample shop is made up.</p>
       </div>
 
       <aside class="scene" aria-hidden="true">
@@ -181,6 +186,7 @@
 
     <!-- App -->
     <section id="app" hidden>
+      <div id="remindBar" class="remindbar" hidden role="status"></div>
       <div class="titlebar">
         <div>
           <p class="hand kicker" data-i18n="kicker">your shop at a glance</p>
@@ -191,6 +197,9 @@
       </div>
 
       <div id="panel-week" class="panel"></div>
+      <div id="panel-festival" class="panel" hidden></div>
+      <div id="panel-marketing" class="panel" hidden></div>
+      <div id="panel-calendar" class="panel" hidden></div>
       <div id="panel-numbers" class="panel" hidden></div>
       <div id="panel-health" class="panel" hidden></div>
       <div id="panel-orders" class="panel" hidden></div>
@@ -238,6 +247,22 @@
       <div class="dlg-actions">
         <button class="btn btn-primary" value="merge" data-i18n="m_merge">Merge them</button>
         <button class="btn btn-ghost" value="separate" data-i18n="m_sep">Keep separate</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="photoDialog" class="wide" aria-labelledby="photoTitle">
+    <form method="dialog" id="photoForm">
+      <h3 id="photoTitle">Check the text we read from your photo</h3>
+      <p class="small" id="photoMsg">Reading the photo on your device. Nothing is uploaded.</p>
+      <progress id="photoBar" max="100" value="0" style="width:100%"></progress>
+      <label class="small" for="photoDate" id="photoDateL">Date for lines that have no date</label>
+      <input type="date" id="photoDate">
+      <label class="small" for="photoText" id="photoTextL">One sale per line: date, product, quantity, unit_price. Fix any mistakes.</label>
+      <textarea id="photoText" rows="10" spellcheck="false" style="width:100%;font-family:monospace"></textarea>
+      <div class="dlg-actions">
+        <button class="btn btn-primary" value="use" id="photoUse" disabled>Use these rows</button>
+        <button class="btn btn-ghost" value="cancel" id="photoCancel">Cancel</button>
       </div>
     </form>
   </dialog>
