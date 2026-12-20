@@ -432,9 +432,76 @@
         }).catch((e) => reject(new Error(file.name + ': ' + (e && e.message ? e.message : T('could not read this Excel file.', 'यह Excel फ़ाइल पढ़ी नहीं जा सकी।')))));
         return;
       }
-      if (!/\.csv$/i.test(file.name)) return reject(new Error(file.name + T(': only CSV and Excel (.xlsx) files work. For an old .xls file, open it in Excel and choose Save As .xlsx or CSV.', ': सिर्फ़ CSV और Excel (.xlsx) फ़ाइलें चलती हैं। पुरानी .xls फ़ाइल को Excel में खोलकर .xlsx या CSV में Save As करें।')));
+      if (/\.json$/i.test(file.name)) {
+        file.text().then((tx) => {
+          let j = JSON.parse(tx); if (j && !Array.isArray(j)) j = j.rows || j.data || j.sales || [];
+          if (!Array.isArray(j) || !j.length || typeof j[0] !== 'object') throw new Error(T('needs a list of rows like [{"date":"2026-12-01","product":"Tea",...}].', 'में लाइनों की लिस्ट चाहिए, जैसे [{"date":"2026-12-01","product":"Tea",...}]।'));
+          const fields = Object.keys(j[0]).map(normHeader).filter(Boolean);
+          const rows = j.map((r) => { const o = {}; Object.keys(r).forEach((k) => { o[normHeader(k)] = r[k] === null ? '' : r[k]; }); return o; });
+          resolve({ name: file.name, rows, fields });
+        }).catch((e) => reject(new Error(file.name + ': ' + (e && e.message ? e.message : T('could not read this JSON file.', 'यह JSON फ़ाइल पढ़ी नहीं जा सकी।')))));
+        return;
+      }
+      if (!/\.(csv|tsv|txt)$/i.test(file.name)) return reject(new Error(file.name + T(': this file type is not supported. Use CSV, Excel (.xlsx), TSV, TXT, JSON or a clear photo (JPG/PNG). For an old .xls file, open it in Excel and choose Save As .xlsx.', ': यह फ़ाइल का प्रकार नहीं चलता। CSV, Excel (.xlsx), TSV, TXT, JSON या साफ़ फ़ोटो (JPG/PNG) इस्तेमाल करें। पुरानी .xls फ़ाइल को Excel में खोलकर .xlsx में सेव करें।')));
       Papa.parse(file, { header: true, skipEmptyLines: 'greedy', transformHeader: normHeader, complete: (r) => resolve({ name: file.name, rows: r.data, fields: r.meta.fields || [] }), error: (e) => reject(new Error(file.name + ': ' + e.message)) });
     });
+  }
+
+  /* ---------------- photo of a sheet: read the text on the device, then you check it ---------------- */
+  const isImage = (f) => /\.(jpe?g|png|webp)$/i.test(f.name) || /^image\//.test(f.type || '');
+  let ocrLoad = null;
+  function loadOcr() {
+    if (window.Tesseract) return Promise.resolve();
+    if (!ocrLoad) ocrLoad = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'lib/ocr/tesseract.min.js'; sc.onload = res; sc.onerror = () => { ocrLoad = null; rej(new Error(T('The photo reader did not load. Check your connection and try again.', 'फ़ोटो पढ़ने वाला नहीं चला। कनेक्शन जाँचकर फिर कोशिश करें।'))); }; document.head.appendChild(sc); });
+    return ocrLoad;
+  }
+  function ocrToLines(text, dateIso) {
+    const dre = /\b(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})\b/;
+    return String(text || '').split(/\r?\n/).map((ln) => ln.trim()).filter(Boolean).map((ln) => {
+      let date = dateIso; const dm = ln.match(dre); if (dm) { date = dm[1]; ln = ln.replace(dre, ' '); }
+      ln = ln.replace(/[₹|_]|Rs\.?/gi, ' ').replace(/\s+/g, ' ').trim();
+      const nums = ln.match(/\d+(?:[.,]\d+)?/g) || []; if (nums.length < 2) return null;
+      const first = ln.search(/\d/); const name = ln.slice(0, first).replace(/[^\p{L}\p{N} .&()-]/gu, '').trim(); /* a number glued to the name (like 2kg) is part of the name */ if (!name) return null;
+      const n = nums.map((x) => x.replace(',', '.'));
+      let q = n[0], pr = n[1];
+      if (n.length >= 3) { const x = n.map(Number); if (Math.abs(x[0] * x[1] - x[2]) > 0.5) { q = n[n.length - 2]; pr = n[n.length - 1]; } }
+      return [date, name.replace(/,/g, ' '), q, pr].join(', ');
+    }).filter(Boolean);
+  }
+  async function shrinkPhoto(file) {
+    let bmp;
+    try { bmp = await createImageBitmap(file); } catch (e) { throw new Error(T('This photo type cannot be opened here. Please save it as JPG or PNG and try again.', 'यह फ़ोटो यहाँ खुल नहीं सकती। कृपया इसे JPG या PNG में सेव करके फिर कोशिश करें।')); }
+    const k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(bmp, 0, 0, cv.width, cv.height); if (bmp.close) bmp.close();
+    return await new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('image'))), 'image/jpeg', 0.92));
+  }
+  async function photoToParsed(file) {
+    const dlg = $('#photoDialog'), msg = $('#photoMsg'), bar = $('#photoBar'), ta = $('#photoText'), use = $('#photoUse'), dt = $('#photoDate');
+    $('#photoTitle').textContent = T('Check the text we read from your photo', 'फ़ोटो से पढ़ा गया टेक्स्ट जाँचें');
+    $('#photoDateL').textContent = T('Date for lines that have no date', 'जिन लाइनों में तारीख़ नहीं है उनकी तारीख़');
+    $('#photoTextL').textContent = T('One sale per line: date, product, quantity, unit_price. Fix any mistakes.', 'हर लाइन में एक बिक्री: date, product, quantity, unit_price। ग़लतियाँ ठीक करें।');
+    use.textContent = T('Use these rows', 'ये लाइनें इस्तेमाल करें'); $('#photoCancel').textContent = T('Cancel', 'रद्द करें');
+    dt.value = todayIso(); ta.value = ''; use.disabled = true; bar.value = 0; bar.hidden = false; ta.disabled = true;
+    msg.textContent = T('Reading the photo on your device. Nothing is uploaded. The first time can take a minute.', 'फ़ोटो आपके डिवाइस पर पढ़ी जा रही है। कुछ अपलोड नहीं होता। पहली बार में एक मिनट लग सकता है।');
+    const closed = new Promise((resolve) => { dlg.addEventListener('close', () => resolve(dlg.returnValue || 'cancel'), { once: true }); });
+    dlg.returnValue = ''; dlg.showModal();
+    let worker = null, cancelled = false; closed.then(() => { cancelled = true; });
+    try {
+      await loadOcr();
+      worker = await window.Tesseract.createWorker('eng', 1, { workerPath: 'lib/ocr/worker.min.js', corePath: 'lib/ocr', langPath: 'lib/ocr', workerBlobURL: false, logger: (m) => { if (m && typeof m.progress === 'number' && !cancelled) bar.value = Math.round(m.progress * 100); } });
+      const res = await worker.recognize(await shrinkPhoto(file));
+      if (cancelled) return null;
+      const lines = ocrToLines(res.data.text, dt.value);
+      ta.value = lines.join('\n'); ta.disabled = false; bar.hidden = true; use.disabled = false;
+      msg.textContent = lines.length ? T('We read ' + lines.length + ' line(s). Photos can be misread, so please check every number before using them.', lines.length + ' लाइनें पढ़ी गईं। फ़ोटो में ग़लत पढ़ना हो सकता है, इसलिए इस्तेमाल से पहले हर संख्या जाँचें।') : T('We could not find sale lines in this photo. Type or paste them below, or try a clearer, straight photo.', 'इस फ़ोटो में बिक्री की लाइनें नहीं मिलीं। नीचे टाइप या पेस्ट करें, या ज़्यादा साफ़, सीधी फ़ोटो लें।');
+    } catch (e) { if (!cancelled) { ta.disabled = false; bar.hidden = true; use.disabled = false; msg.textContent = (e && e.message) || T('Could not read the photo.', 'फ़ोटो पढ़ी नहीं जा सकी।'); } }
+    finally { if (worker) { try { await worker.terminate(); } catch (e) { /* ignore */ } } }
+    const how = await closed;
+    if (how !== 'use') return null;
+    const csv = 'date,product,quantity,unit_price\n' + ta.value.split(/\r?\n/).filter((x) => x.trim()).join('\n');
+    const r = Papa.parse(csv, { header: true, skipEmptyLines: 'greedy', transformHeader: normHeader });
+    return { name: T('Photo: ', 'फ़ोटो: ') + file.name, rows: r.data, fields: r.meta.fields || [] };
   }
   function checkParsed(p) {
     if (p.rows.length > MAX_ROWS) throw new Error(p.name + T(' has ' + p.rows.length.toLocaleString('en-IN') + ' rows. The limit is ' + MAX_ROWS.toLocaleString('en-IN') + '.', ' में ' + p.rows.length.toLocaleString('en-IN') + ' लाइनें हैं। सीमा ' + MAX_ROWS.toLocaleString('en-IN') + ' है।'));
@@ -467,7 +534,7 @@
     clearError();
     const parsed = [];
     for (const f of Array.from(files)) {
-      try { parsed.push(checkParsed(await readFile(f))); } catch (e) { showError(e.message); }
+      try { if (isImage(f)) { if (f.size > 25 * 1024 * 1024) throw new Error(f.name + T(': photo is larger than 25 MB.', ': फ़ोटो 25 MB से बड़ी है।')); const pp = await photoToParsed(f); if (pp) parsed.push(checkParsed(pp)); } else parsed.push(checkParsed(await readFile(f))); } catch (e) { showError(e.message); }
     }
     if (!parsed.length) return;
     try {
@@ -519,7 +586,7 @@
     const d = cur();
     $('#bizTitle').textContent = T(cfg().en, cfg().hi) + ' · ' + dname(d);
     $('#bizSub').textContent = d.m.rangeLabel + T(' · ' + d.clean.used.length.toLocaleString('en-IN') + ' rows used of ' + d.clean.stats.total.toLocaleString('en-IN'), ' · ' + d.clean.stats.total.toLocaleString('en-IN') + ' में से ' + d.clean.used.length.toLocaleString('en-IN') + ' लाइनें इस्तेमाल हुईं');
-    reportOptions(); killCharts(); renderWeek(); renderNumbers(); renderHealth(); renderOrders(); renderKhata(); renderMessages(); renderFeedback(); renderMarket(); renderProfile(); renderAbout();
+    reportOptions(); applyTips(); killCharts(); renderWeek(); renderFestival(); renderMarketing(); renderCalendar(); calRemind(); renderNumbers(); renderHealth(); renderOrders(); renderKhata(); renderMessages(); renderFeedback(); renderMarket(); renderProfile(); renderAbout();
   }
 
   const ICON = {
@@ -559,18 +626,35 @@
         '<div><h4>' + T('From your shelf', 'आपकी शेल्फ़ से') + ' <span class="small">' + T('(based on your file)', '(आपकी फ़ाइल के हिसाब से)') + '</span></h4><ul>' + festivalAdvice(f, m).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div></details>').join('');
   }
 
-  function renderWeek() {
-    const m = cur().m, ins = buildInsights(m), fest = upcomingFestivals(3), icons = ['trend', 'star', 'cal'];
-    $('#panel-week').innerHTML =
-      '<div id="agentBox"></div>' +
-      '<div class="section-title"><h3>' + T('What your numbers say', 'आपके आँकड़े क्या कहते हैं') + '</h3><span class="note-hand">' + T('worked out by code ✓', 'कोड से निकाले ✓') + '</span></div>' +
-      '<div class="grid g3">' + ins.map((i, k) => '<article class="card insight i' + k + '"><div class="stub">' + ICON[icons[k] || 'star'] + '</div><div><h4>' + esc(i.title) + '</h4><p>' + esc(i.body) + '</p>' + workHtml(i.work, i.note) + '</div></article>').join('') + '</div>' +
+  function dashHtml(m) {
+    const prods = Array.from(m.products.values());
+    const low = prods.filter((p) => p.stock !== null && (p.stock <= 0 || (p.cover !== null && p.cover < 7))).length;
+    const top = prods.slice().sort((a, b) => b.rev - a.rev)[0];
+    const chg = m.hasPrev && m.k60.rev > 0 ? (m.k30.rev / m.k60.rev - 1) * 100 : null;
+    const tile = (lab, val, sub, cls) => '<div class="kpi' + (cls ? ' ' + cls : '') + '"><div class="kpi-l">' + lab + '</div><div class="kpi-v">' + val + '</div><div class="kpi-s">' + sub + '</div></div>';
+    return '<div class="kpis" aria-label="' + T('Shop dashboard', 'दुकान का डैशबोर्ड') + '">' +
+      tile(T('Sales, last 30 days', 'बिक्री, पिछले 30 दिन'), inr(m.k30.rev), chg === null ? T('no earlier month to compare', 'तुलना के लिए पिछला महीना नहीं') : (chg >= 0 ? '▲ ' : '▼ ') + Math.abs(chg).toFixed(1) + '% ' + T('vs the 30 days before', 'पिछले 30 दिन के मुक़ाबले'), chg !== null && chg < 0 ? 'down' : 'up') +
+      tile(T('Profit, last 30 days', 'मुनाफ़ा, पिछले 30 दिन'), m.k30.hasCost ? inr(m.k30.profit) : '–', m.k30.hasCost && m.k30.margin !== null ? fmt(m.k30.margin, 1) + '% ' + T('margin', 'मार्जिन') : T('add unit_cost to see profit', 'मुनाफ़ा देखने के लिए unit_cost जोड़ें')) +
+      tile(T('Items to reorder', 'मँगाने वाले आइटम'), String(low), low ? T('low or out of stock', 'कम या ख़त्म स्टॉक') : T('stock looks fine, or stock not given', 'स्टॉक ठीक है, या स्टॉक नहीं दिया'), low ? 'down' : '') +
+      tile(T('Top earner', 'सबसे ज़्यादा कमाई'), top ? esc(top.product) : '–', top ? inr(top.rev) + ' ' + T('in total', 'कुल') : '') + '</div>';
+  }
+  function renderFestival() {
+    const m = cur().m, fest = upcomingFestivals(3);
+    $('#panel-festival').innerHTML = aiCard('festival') +
       '<div class="section-title"><h3>' + T('Coming up', 'आने वाले त्योहार') + '</h3><span class="note-hand">' + T('dates are approximate, please check', 'तारीख़ें करीब-करीब हैं, ज़रूर जाँचें') + '</span></div>' +
       '<div class="festive">' + (fest.length ? fest.map((f) => {
         const t = new Date(f.day * 86400000);
         return '<div class="leaf"><div class="mon">' + mon(t.getUTCMonth()) + '</div><div class="dd">' + t.getUTCDate() + '</div><div class="nm">' + esc(fname(f)) + '</div><div class="left">' + (f.left === 0 ? T('today!', 'आज!') : daysLeft(f)) + '</div></div>';
       }).join('') : '<p class="small">' + T('No festivals left in the built-in calendar.', 'इस कैलेंडर में कोई त्योहार नहीं बचा।') + '</p>') + '</div>' +
-      festivalIdeasHtml(m, fest) +
+      festivalIdeasHtml(m, fest);
+  }
+  function renderWeek() {
+    const m = cur().m, ins = buildInsights(m), fest = upcomingFestivals(3), icons = ['trend', 'star', 'cal'];
+    $('#panel-week').innerHTML =
+      cleanBanner() + dashHtml(m) + aiCard('plan') +
+      '<div id="agentBox"></div>' +
+      '<div class="section-title"><h3>' + T('What your numbers say', 'आपके आँकड़े क्या कहते हैं') + '</h3><span class="note-hand">' + T('worked out by code ✓', 'कोड से निकाले ✓') + '</span></div>' +
+      '<div class="grid g3">' + ins.map((i, k) => '<article class="card insight i' + k + '"><div class="stub">' + ICON[icons[k] || 'star'] + '</div><div><h4>' + esc(i.title) + '</h4><p>' + esc(i.body) + '</p>' + workHtml(i.work, i.note) + '</div></article>').join('') + '</div>' +
       '<div class="section-title"><h3>' + T('Your to-do board', 'आपकी काम की लिस्ट') + '</h3><span id="progress" class="progress"></span></div>' +
       '<div id="board" class="board"></div>' +
       '<div class="section-title"><h3>' + T('Your own notes and ideas', 'आपके अपने नोट्स और आइडिया') + '</h3><span class="note-hand">' + T('saved on this device, added to your printed report', 'इस डिवाइस पर सेव, प्रिंट रिपोर्ट में जुड़ेंगे') + '</span></div>' +
@@ -594,13 +678,14 @@
     const doneN = actions.filter((a) => stat(a) === 'Done').length;
     $('#progress').innerHTML = '<span>' + T(doneN + ' of ' + actions.length + ' done', actions.length + ' में से ' + doneN + ' हो गए') + '</span><span class="bar"><i style="width:' + (actions.length ? Math.round((doneN / actions.length) * 100) : 0) + '%"></i></span>';
     $('#board').innerHTML = COLS.map(([key, en, hi]) => {
-      const list = actions.filter((a) => stat(a) === key);
-      return '<div class="col"><h4><span>' + T(en, hi) + '</span><span class="cnt">' + list.length + '</span></h4>' +
+      const all = actions.filter((a) => stat(a) === key), list = key === 'New' && !AB.all ? all.slice(0, 3) : all;
+      const more = key === 'New' && all.length > 3 ? '<button type="button" class="btn btn-ghost btn-sm" data-showall="1">' + (AB.all ? T('Show only the top 3', 'सिर्फ़ ऊपर के 3 दिखाएँ') : T('Show all ' + all.length + ' tasks', 'सारे ' + all.length + ' काम दिखाएँ')) + '</button>' : '';
+      return '<div class="col"><h4><span>' + T(en, hi) + '</span><span class="cnt">' + all.length + '</span></h4>' +
         (list.length ? list.map((a) =>
           '<article class="tagcard p' + a.prio + '"><header><span class="tag">' + esc(T(TYPE_LABEL[a.type][0], TYPE_LABEL[a.type][1])) + '</span><span class="prio">' + T(PRIO[a.prio][0], PRIO[a.prio][1]) + '</span></header>' +
           '<h4>' + esc(a.title) + '</h4><p>' + esc(a.why) + '</p>' + workHtml(a.work, a.note) +
           '<div class="acts">' + MOVES[key].map((mv) => '<button type="button" class="' + mv[2] + '" data-id="' + esc(a.id) + '" data-to="' + esc(mv[0]) + '">' + T(mv[1][0], mv[1][1]) + '</button>').join('') + '</div></article>').join('')
-          : '<p class="empty">' + T('nothing here yet', 'अभी कुछ नहीं') + '</p>') + '</div>';
+          : '<p class="empty">' + T('nothing here yet', 'अभी कुछ नहीं') + '</p>') + more + '</div>';
     }).join('');
     $$('#board .acts button').forEach((b) => b.addEventListener('click', () => {
       const s = store.get(statusKey()) || {};
@@ -613,6 +698,454 @@
     return '<span class="' + (n > 0.05 ? 'up' : n < -0.05 ? 'down' : 'flat') + '">' + (n > 0.05 ? '▲ ' : n < -0.05 ? '▼ ' : '') + signPct(n) + '</span> <span class="small">' + label + '</span>';
   }
 
+  const AN = { v: 'normal', p: 'm' }, AB = { all: false };
+
+  /* ---------------- AI analysis cards: the AI explains, code supplies every number ---------------- */
+  const AIQ = {
+    numbers: ['Analyse my sales', 'AI analysis of my sales', 'मेरी बिक्री का AI विश्लेषण', 'What happened, which products and days matter most, and what to do next.', 'क्या हुआ, कौन से प्रोडक्ट और दिन सबसे ज़रूरी हैं, और आगे क्या करें।', 'Analyse my sales: what changed in the last 30 days, which products and locations matter most, and what I should do next.'],
+    predict: ['Explain my forecast', 'AI view of what may happen', 'आगे क्या हो सकता है, AI की नज़र से', 'What the estimate means and which items to order first.', 'अंदाज़े का मतलब क्या है और कौन सा माल पहले मँगाएँ।', 'Explain my next 7 days estimate and which items I should order first because stock may run out. Say that it is only an estimate.'],
+    plan: ['Explain my plan', 'AI summary of this week', 'इस हफ़्ते का AI सार', 'The week in a few lines, and the most important step.', 'पूरा हफ़्ता कुछ लाइनों में, और सबसे ज़रूरी कदम।', 'Give me a short summary of my business this week using the suggested actions, and say which single step matters most.'],
+    health: ['Explain my data check', 'AI check of my data quality', 'डेटा की क्वालिटी की AI जाँच', 'In simple words: how clean your file is and what to fix first.', 'आसान शब्दों में: फ़ाइल कितनी साफ़ है और पहले क्या ठीक करें।', 'Using data_quality, explain in simple words how clean my data is and what I should fix first in my file.'],
+    feedback: ['Explain my feedback', 'AI view of customer feedback', 'ग्राहक की राय पर AI की नज़र', 'What customers like, what they complain about, and one fix.', 'ग्राहकों को क्या पसंद है, किसकी शिकायत है, और एक सुधार।', 'Summarise my customer feedback: what customers like, what they complain about, and one thing I should fix first.'],
+    period: ['Explain this period', 'AI view of this period', 'इस अवधि पर AI की नज़र', 'What changed in this period compared with the one before, and one next step.', 'पिछली अवधि के मुक़ाबले क्या बदला, और एक अगला कदम।', 'Using period_view, explain what changed in this period compared with the period before, which products drove it, and one next step.'],
+    marketing: ['Explain my outlook', 'AI view of next month', 'अगले महीने पर AI की नज़र', 'What may grow, what may slow, and which posts to make.', 'क्या बढ़ सकता है, क्या घट सकता है और कौन सी पोस्ट बनाएँ।', 'Using next_month_outlook, explain which items may grow or slow next month and what marketing posts I should make. Say it is only an estimate.'],
+    festival: ['Plan my festival', 'AI festival plan', 'त्योहार की AI योजना', 'What to stock and offer for the next festival, from your own items.', 'अगले त्योहार के लिए क्या रखें और क्या ऑफ़र दें, आपके अपने आइटम से।', null]
+  };
+  function aiCard(kind) {
+    const a = AIQ[kind]; if (!a) return '';
+    return '<div class="card aicard" data-aik="' + kind + '"><div class="aihead"><div><b>✨ ' + T(a[1], a[2]) + '</b><div class="small">' + T(a[3], a[4]) + ' ' + T('Numbers come from code; the AI only explains them.', 'आँकड़े कोड से आते हैं; AI सिर्फ़ समझाता है।') + '</div></div><button type="button" class="btn btn-primary btn-sm" data-act="aian">' + T(a[0] + ' with AI', 'AI से समझें') + '</button></div><div class="aiout" aria-live="polite"></div></div>';
+  }
+  async function runAiCard(box) {
+    const kind = box.dataset.aik, a = AIQ[kind], out = box.querySelector('.aiout'), btn = box.querySelector('[data-act="aian"]');
+    let q = a[5];
+    if (kind === 'festival') {
+      const f = upcomingFestivals(1)[0];
+      if (!f) { out.textContent = T('No upcoming festival found in the calendar.', 'कैलेंडर में कोई अगला त्योहार नहीं मिला।'); return; }
+      q = 'The next festival is ' + fname(f) + ' in ' + f.left + ' days. Using my products and their stock, say what to stock and which offer to run. Keep it simple.';
+    }
+    btn.disabled = true; out.textContent = T('Thinking…', 'सोच रहा हूँ…');
+    try {
+      const hdr = { 'Content-Type': 'application/json' }, tk = window.SSAuth && window.SSAuth.token(); if (tk) hdr.Authorization = 'Bearer ' + tk;
+      const res = await fetch('/.netlify/functions/chat', { method: 'POST', headers: hdr, body: JSON.stringify({ question: q, lang, deep: true, summary: summary() }) });
+      if (res.status === 401) { out.textContent = T('Please sign in to use the AI helper.', 'AI हेल्पर इस्तेमाल करने के लिए साइन इन करें।'); return; }
+      if (res.status === 429) { out.textContent = T('The AI helper has reached its daily limit for this prototype.', 'इस प्रोटोटाइप के लिए AI हेल्पर की आज की सीमा पूरी हो गई।'); return; }
+      if (!res.ok) throw new Error('unavailable');
+      const j = await res.json();
+      const lines = String(j.answer || '').split(/\n+/).map((x) => x.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean);
+      out.innerHTML = (lines.length > 1 ? '<ul>' + lines.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p>' + esc(lines[0] || T('I could not find that in your data.', 'यह मुझे आपके डेटा में नहीं मिला।')) + '</p>') +
+        '<div class="src">' + (j.held ? T('Not answered: figures did not match your data', 'जवाब नहीं दिया: आँकड़े आपके डेटा से नहीं मिले') : T('AI explanation of your verified figures', 'आपके जाँचे हुए आँकड़ों की AI से समझाइश') + (j.checked ? ' · ' + T('every figure matched to your data ✓', 'हर आँकड़ा आपके डेटा से मिलाया ✓') : '')) + '</div>';
+    } catch (e) { out.textContent = T('The AI helper is not available right now. Your numbers above are still correct.', 'AI हेल्पर अभी उपलब्ध नहीं है। ऊपर के आँकड़े सही हैं।'); }
+    finally { btn.disabled = false; }
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-act="aian"]'); if (b) runAiCard(b.closest('.aicard')); });
+
+  /* ---------------- marketing: post maker (text + image), next-month outlook, posting timetable ---------------- */
+  const MKT = { v: 'post', theme: 0, layout: 'burst', size: 'sq', variant: 0, f: { prod: '', offer: '', head: '', custom: '', tone: 'friendly', plat: 'instagram', city: '', fest: true, icon: '🛍️' } };
+  const MKT_THEMES = [
+    { n: 'Green', a: '#0F5C4D', b: '#1E8E6E', acc: '#F59E0B', txt: '#FFFFFF' },
+    { n: 'Saffron', a: '#E8590C', b: '#F59E0B', acc: '#FFFFFF', txt: '#FFFFFF' },
+    { n: 'Royal', a: '#1B2A5C', b: '#3B4BA8', acc: '#F59E0B', txt: '#FFFFFF' },
+    { n: 'Rose', a: '#B02A5B', b: '#E0527E', acc: '#FFE08A', txt: '#FFFFFF' },
+    { n: 'Cream', a: '#FFF6E0', b: '#FBE3B0', acc: '#0F5C4D', txt: '#2A1B05' }
+  ];
+  const slug = (s) => String(s || '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 24);
+  function mkInit(m) {
+    const f = MKT.f, prods = Array.from(m.products.values()).sort((a, b) => b.rev - a.rev);
+    if (!f.prod || (f.prod !== '*' && !m.products.has(f.prod))) f.prod = prods[0] ? prods[0].product : '*';
+    if (!f.offer) f.offer = T('10% off this week', 'इस हफ़्ते 10% की छूट');
+    if (!f.city) f.city = String(store.get('storescope.city') || '').slice(0, 40);
+  }
+  function mtFestText() { const x = upcomingFestivals(1)[0]; return x && x.left <= 21 ? { name: fname(x), left: x.left } : null; }
+  function mtCaption() {
+    const f = MKT.f, shop = shopName() || T('our shop', 'हमारी दुकान'), prod = f.prod === '*' ? T('our best items', 'हमारे बेहतरीन आइटम') : f.prod;
+    const fest = f.fest ? mtFestText() : null, city = f.city ? f.city.trim() : '', cu = f.custom.trim().replace(/([^.!?।])$/, '$1.'), offer = f.offer.trim();
+    const greet = fest ? T('Happy ' + fest.name + '! ', fest.name + ' की शुभकामनाएँ! ') : '';
+    const visit = city ? T('Visit us in ' + city + ' or message us to order.', city + ' में आइए या ऑर्डर के लिए मैसेज करें।') : T('Visit us or message us to order.', 'दुकान पर आइए या ऑर्डर के लिए मैसेज करें।');
+    const T3 = [
+      () => T('✨ ' + greet + prod + ' at ' + shop + '! ' + offer + '. ' + (cu ? cu + ' ' : '') + visit + ' 🛒', '✨ ' + greet + shop + ' में ' + prod + '! ' + offer + '। ' + (cu ? cu + ' ' : '') + visit + ' 🛒'),
+      () => T('🎉 ' + greet + shop + ' brings you ' + prod + ': ' + offer + '. ' + (cu ? cu + ' ' : '') + visit, '🎉 ' + greet + shop + ' लाया है ' + prod + ': ' + offer + '। ' + (cu ? cu + ' ' : '') + visit),
+      () => T(prod + ' · ' + offer + ' · ' + shop + (cu ? ' · ' + cu.replace(/[.]$/, '') : ''), prod + ' · ' + offer + ' · ' + shop + (cu ? ' · ' + cu.replace(/[.]$/, '') : ''))
+    ];
+    let idx = f.tone === 'festive' ? 1 : f.tone === 'short' ? 2 : 0; idx = (idx + MKT.variant) % 3;
+    let t = T3[idx]();
+    if (f.plat === 'instagram') t += '\n\n#' + (shopName() ? slug(shop) : 'LocalShop') + (f.prod !== '*' ? ' #' + slug(prod) : '') + ' #ShopLocal' + (fest ? ' #' + slug(fest.name) : '');
+    else if (f.plat === 'facebook') t += '\n\n#' + (shopName() ? slug(shop) : 'LocalShop') + (fest ? ' #' + slug(fest.name) : '');
+    return t;
+  }
+  function mkWrap(ctx, text, maxW) {
+    const words = String(text).split(/\s+/), lines = []; let cur2 = '';
+    words.forEach((w) => { const t = cur2 ? cur2 + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur2) { lines.push(cur2); cur2 = w; } else cur2 = t; });
+    if (cur2) lines.push(cur2); return lines;
+  }
+  const MKT_LAYOUTS = [['burst', 'Burst', 'धमाका'], ['royal', 'Festive', 'त्योहारी'], ['fresh', 'Fresh', 'ताज़ा'], ['split', 'Bold', 'बोल्ड']];
+  const POSTER_ICONS = ['🛍️', '🎁', '🪔', '🍬', '🥭', '👗', '📚', '✨', '🔥', '🌸'];
+  function offerBig(offer) {
+    const o = String(offer || ''); let m = o.match(/(\d{1,3})\s*%/); if (m) return { big: m[1] + '%', small: 'OFF', rest: o.replace(m[0], '').replace(/\boff\b/i, '').trim() };
+    m = o.match(/(?:₹|rs\.?\s*)\s*(\d[\d,]*)/i); if (m) return { big: '₹' + m[1], small: 'OFF', rest: o.replace(m[0], '').replace(/\boff\b/i, '').trim() };
+    m = o.match(/buy\s*(\d+)\s*get\s*(\d+)/i); if (m) return { big: 'B' + m[1] + 'G' + m[2], small: 'FREE', rest: '' };
+    return null;
+  }
+  function drawPoster() {
+    const cv = $('#mtCanvas'); if (!cv) return;
+    const f = MKT.f, th = MKT_THEMES[MKT.theme] || MKT_THEMES[0], tall = MKT.size === 'story', S = tall ? 1 : 0.78, W = 1080 / S, H = (tall ? 1920 : 1080) / S, lay = MKT.layout || 'burst';
+    cv.width = 1080; cv.height = tall ? 1920 : 1080; const c = cv.getContext('2d'); c.scale(S, S);
+    const SANS = '"Arial Black","Segoe UI",Impact,"Noto Sans Devanagari",Arial,sans-serif', SERIF = 'Georgia,"Noto Sans Devanagari",serif';
+    const shop = shopName() || 'Your Shop', prod = (f.head || '').trim() || (f.prod === '*' ? shop : f.prod);
+    const fest = f.fest ? mtFestText() : null, offer = f.offer.trim(), cu = f.custom.trim(), city = f.city.trim(), icon = f.icon || '🛍️', ob = offerBig(offer);
+    const light = th.txt !== '#FFFFFF', dark = light ? '#2A1B05' : '#101626', cx = W / 2, cy = tall ? H * 0.42 : H * 0.44;
+    const circ = (x, y, r, col, a) => { c.globalAlpha = a == null ? 1 : a; c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.globalAlpha = 1; };
+    const rrect = (x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+    const star = (x, y, ro, ri, n, rot) => { c.beginPath(); for (let i = 0; i < n * 2; i++) { const a = rot + (i * Math.PI) / n, r = i % 2 ? ri : ro; c.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); } c.closePath(); };
+    const shadowText = (t, x, y, col, off, sh) => { c.fillStyle = sh || 'rgba(0,0,0,.35)'; c.fillText(t, x + off, y + off); c.fillStyle = col; c.fillText(t, x, y); };
+    const fit = (txt, maxW, max, min, wt, fam, maxLines) => { let s = max, ls; for (; s >= min; s -= 4) { c.font = wt + ' ' + s + 'px ' + fam; ls = mkWrap(c, txt, maxW); if (ls.length <= maxLines) break; } return { s, ls }; };
+    const rng = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+    const confetti = (n, cols) => { for (let i = 0; i < n; i++) { const x = rng() * W, y = rng() * H, col = cols[i % cols.length]; c.save(); c.translate(x, y); c.rotate(rng() * 6); c.globalAlpha = 0.85; c.fillStyle = col; if (i % 3 === 0) { c.beginPath(); c.arc(0, 0, 8 + rng() * 8, 0, 7); c.fill(); } else c.fillRect(-7, -14, 14, 28 * (0.5 + rng())); c.restore(); } c.globalAlpha = 1; };
+    const badge = (x, y, r, fill, ink) => {
+      star(x, y, r, r * 0.84, 18, 0.1); c.fillStyle = 'rgba(0,0,0,.28)'; c.save(); c.translate(7, 9); c.fill(); c.restore(); c.fillStyle = fill; star(x, y, r, r * 0.84, 18, 0.1); c.fill(); c.lineWidth = 6; c.strokeStyle = ink; c.stroke();
+      c.textAlign = 'center'; c.fillStyle = ink;
+      if (ob) { const bs = fit(ob.big, r * 1.5, Math.round(r * 0.66), 40, 900, SANS, 1); c.font = '900 ' + bs.s + 'px ' + SANS; c.fillText(ob.big, x, y + bs.s * 0.18); c.font = '900 ' + Math.round(r * 0.3) + 'px ' + SANS; c.fillText(ob.small, x, y + bs.s * 0.18 + r * 0.34); }
+      else { const t = fit(offer, r * 1.45, Math.round(r * 0.34), 26, 900, SANS, 3); c.font = '900 ' + t.s + 'px ' + SANS; t.ls.forEach((l, i) => c.fillText(l, x, y - ((t.ls.length - 1) * t.s * 1.1) / 2 + t.s * 0.35 + i * t.s * 1.1)); }
+    };
+    const title = (y0, maxW, col, shcol, maxSz) => { const t = fit(prod.toUpperCase(), maxW, maxSz, 60, 900, SANS, 3); c.font = '900 ' + t.s + 'px ' + SANS; c.textAlign = 'center'; c.lineJoin = 'round'; let y = y0; t.ls.forEach((l) => { c.lineWidth = t.s * 0.14; c.strokeStyle = shcol; c.strokeText(l, cx + 6, y + 8); c.fillStyle = col; c.fillText(l, cx, y); y += t.s * 1.05; }); return y; };
+    const foot = (col) => { c.textAlign = 'center'; c.fillStyle = col; c.font = '700 40px ' + SANS; c.fillText((city ? (lang === 'hi' ? city + ' में आइए' : 'VISIT US · ' + city.toUpperCase()) : (lang === 'hi' ? 'दुकान पर आइए' : 'VISIT US TODAY')), cx, H - 70); };
+    const custom = (y, col) => { if (!cu) return y; c.fillStyle = col; c.textAlign = 'center'; c.font = 'italic 700 46px ' + SERIF; const ls = mkWrap(c, cu, lay === 'burst' ? W - 520 : W - 220).slice(0, 3); ls.forEach((l, i) => c.fillText(l, cx, y + i * 58)); return y + ls.length * 58; };
+    const festLine = () => fest ? (lang === 'hi' ? fest.name + ' की शुभकामनाएँ' : 'Happy ' + fest.name + '!') : '';
+
+    if (lay === 'burst') {
+      const g = c.createRadialGradient(cx, cy, 40, cx, cy, H * 0.8); g.addColorStop(0, th.b); g.addColorStop(1, th.a); c.fillStyle = g; c.fillRect(0, 0, W, H);
+      c.save(); c.translate(cx, cy); for (let i = 0; i < 24; i++) { c.rotate((Math.PI * 2) / 24); c.fillStyle = i % 2 ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,0)'; c.beginPath(); c.moveTo(0, 0); c.lineTo(H, -H * 0.13); c.lineTo(H, H * 0.13); c.closePath(); c.fill(); } c.restore();
+      confetti(40, [th.acc, '#FFFFFF', '#FFD54A', '#FF6B8B']);
+      c.fillStyle = dark; rrect(cx - 330, 60, 660, 84, 42); c.fill(); c.fillStyle = '#FFFFFF'; c.textAlign = 'center'; c.font = '800 38px ' + SANS; c.fillText(shop.toUpperCase().slice(0, 28), cx, 115);
+      let y = tall ? 330 : 270; if (fest) { c.font = '700 58px ' + SERIF; shadowText(festLine(), cx, y - 60, th.acc === '#FFFFFF' ? '#FFE08A' : th.acc, 3); }
+      c.font = '230px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; c.fillText(icon, cx, y + (tall ? 100 : 90) + 60);
+      y = title(y + 330, W - 140, '#FFFFFF', dark, tall ? 150 : 150);
+      y = custom(y + 20, '#FFFFFF');
+      badge(W - 215, tall ? H - 520 : H - 330, tall ? 175 : 165, th.acc === '#FFFFFF' ? '#FFD54A' : th.acc, light ? '#2A1B05' : (th.acc === '#FFFFFF' ? '#5A2A00' : '#14182B'));
+      foot('#FFFFFF');
+    } else if (lay === 'royal') {
+      const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#1A1030'); g.addColorStop(1, '#3A1459'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+      const gold = '#F2C14E', gold2 = '#FFE9A8';
+      for (let r = 420; r > 120; r -= 50) { c.strokeStyle = gold; c.globalAlpha = 0.12 + (420 - r) / 1800; c.lineWidth = 3; c.setLineDash([6, 14]); c.beginPath(); c.arc(cx, cy, r, 0, 7); c.stroke(); } c.setLineDash([]); c.globalAlpha = 1;
+      c.save(); c.translate(cx, cy); for (let i = 0; i < 16; i++) { c.rotate((Math.PI * 2) / 16); c.fillStyle = gold; c.globalAlpha = 0.16; c.beginPath(); c.ellipse(300, 0, 110, 26, 0, 0, 7); c.fill(); } c.restore(); c.globalAlpha = 1;
+      for (let i = 0; i < 9; i++) { const x = 60 + i * ((W - 120) / 8); c.fillStyle = i % 2 ? gold : '#E4572E'; c.beginPath(); c.moveTo(x - 55, 0); c.lineTo(x + 55, 0); c.lineTo(x, 80 + (i % 2) * 26); c.closePath(); c.fill(); circ(x, 96 + (i % 2) * 26, 12, gold2); }
+      c.lineWidth = 8; c.strokeStyle = gold; rrect(30, 30, W - 60, H - 60, 34); c.stroke(); c.lineWidth = 2; rrect(50, 50, W - 100, H - 100, 26); c.stroke();
+      c.textAlign = 'center'; c.fillStyle = gold2; c.font = '800 40px ' + SANS; c.fillText('✦ ' + shop.toUpperCase().slice(0, 26) + ' ✦', cx, 190);
+      let y = tall ? 400 : 310; if (fest) { c.font = '700 74px ' + SERIF; shadowText(festLine(), cx, y, gold, 4); y += 40; }
+      c.font = '170px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; c.fillText(icon, cx, y + 170);
+      y = title(y + 330, W - 200, gold2, '#1A1030', tall ? 140 : 140);
+      if (ob) { c.fillStyle = gold; rrect(cx - 300, y + 10, 600, 150, 75); c.fill(); c.fillStyle = '#2A1250'; c.font = '900 100px ' + SANS; c.fillText(ob.big + ' ' + ob.small, cx, y + 118); y += 165; if (ob.rest) { c.fillStyle = gold2; c.font = '700 42px ' + SANS; c.fillText(ob.rest.slice(0, 40), cx, y + 50); y += 60; } }
+      else if (offer) { c.fillStyle = gold; const t = fit(offer, 760, 64, 34, 900, SANS, 2); const bh = 40 + t.ls.length * t.s * 1.15; rrect(cx - 400, y + 10, 800, bh, 40); c.fill(); c.fillStyle = '#2A1250'; c.font = '900 ' + t.s + 'px ' + SANS; t.ls.forEach((l, i) => c.fillText(l, cx, y + 20 + t.s + i * t.s * 1.15)); y += bh + 10; }
+      custom(y + 50, gold2); foot(gold2);
+    } else if (lay === 'fresh') {
+      c.fillStyle = '#FFF7E8'; c.fillRect(0, 0, W, H);
+      circ(W * 0.88, H * 0.1, 300, th.a, 1); circ(W * 0.1, H * 0.92, 340, th.b, 0.9); circ(W * 0.95, H * 0.74, 130, '#FFC947', 1); circ(W * 0.06, H * 0.2, 90, '#FF7A8A', 1); circ(W * 0.7, H * 0.95, 70, th.acc === '#FFFFFF' ? '#FFC947' : th.acc, 1);
+      c.fillStyle = dark; c.textAlign = 'left'; c.font = '800 42px ' + SANS; c.fillText(shop.toUpperCase().slice(0, 24), 80, 120);
+      c.fillStyle = th.a; c.save(); c.translate(80, 170); c.rotate(-0.03); rrect(0, 0, 220, 12, 6); c.fill(); c.restore();
+      c.textAlign = 'center'; let y = tall ? 420 : 330; if (fest) { c.font = '700 60px ' + SERIF; c.fillStyle = '#C2410C'; c.fillText(festLine(), cx, y - 70); }
+      y += 30; circ(cx, y + 110, 190, '#FFFFFF', 1); c.lineWidth = 10; c.strokeStyle = th.a; c.beginPath(); c.arc(cx, y + 110, 190, 0, 7); c.stroke(); c.font = '230px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; c.fillStyle = '#000'; c.fillText(icon, cx, y + 195);
+      y = title(y + 400, W - 160, dark, '#FFFFFF', tall ? 140 : 140);
+      if (offer) { c.save(); c.translate(cx, y + 50); c.rotate(-0.04); const t = fit(ob ? ob.big + ' ' + ob.small + (ob.rest ? ' · ' + ob.rest : '') : offer, 800, 70, 34, 900, SANS, 2); const bh = 50 + t.ls.length * t.s * 1.15; c.fillStyle = '#E8590C'; rrect(-440, -30, 880, bh, 24); c.fill(); c.fillStyle = '#FFFFFF'; c.font = '900 ' + t.s + 'px ' + SANS; t.ls.forEach((l, i) => c.fillText(l, 0, 25 + t.s * 0.8 + i * t.s * 1.15)); c.restore(); y += bh + 50; }
+      custom(y + 30, dark); foot(dark);
+    } else {
+      c.fillStyle = th.a; c.fillRect(0, 0, W, H); c.fillStyle = th.b; c.beginPath(); c.moveTo(0, 0); c.lineTo(W, 0); c.lineTo(W, H * 0.42); c.lineTo(0, H * 0.62); c.closePath(); c.fill();
+      c.fillStyle = th.acc; c.beginPath(); c.moveTo(0, H * 0.62); c.lineTo(W, H * 0.42); c.lineTo(W, H * 0.5); c.lineTo(0, H * 0.7); c.closePath(); c.fill();
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) circ(W - 70 - i * 34, H - 80 - j * 34, 6, '#FFFFFF', 0.45);
+      c.textAlign = 'left'; c.fillStyle = '#FFFFFF'; c.font = '800 42px ' + SANS; c.fillText(shop.toUpperCase().slice(0, 24), 70, 120);
+      if (fest) { c.font = '700 54px ' + SERIF; c.fillStyle = th.acc === '#FFFFFF' ? '#FFE08A' : th.acc; c.fillText(festLine(), 70, 200); }
+      c.font = '260px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; c.textAlign = 'right'; c.fillStyle = '#000'; c.fillText(icon, W - 70, tall ? 560 : 470);
+      c.textAlign = 'left'; const t = fit(prod.toUpperCase(), W - 150, tall ? 150 : 130, 60, 900, SANS, 3); c.font = '900 ' + t.s + 'px ' + SANS; let y = (tall ? 800 : 620) + 0;
+      t.ls.forEach((l) => { c.lineWidth = t.s * 0.12; c.lineJoin = 'round'; c.strokeStyle = dark; c.strokeText(l, 74, y + 6); c.fillStyle = '#FFFFFF'; c.fillText(l, 70, y); y += t.s * 1.05; });
+      if (ob) { c.fillStyle = dark; rrect(70, y + 10, 520, 160, 28); c.fill(); c.fillStyle = th.acc === '#FFFFFF' ? '#FFD54A' : th.acc; c.font = '900 110px ' + SANS; c.fillText(ob.big, 100, y + 130); const w = c.measureText(ob.big).width; c.fillStyle = '#FFFFFF'; c.font = '900 50px ' + SANS; c.fillText(ob.small, 100 + w + 16, y + 130); y += 180; }
+      else if (offer) { const o = fit(offer, W - 180, 64, 34, 900, SANS, 2); c.fillStyle = dark; const bh = 50 + o.ls.length * o.s * 1.15; rrect(70, y + 10, W - 140, bh, 28); c.fill(); c.fillStyle = '#FFFFFF'; c.font = '900 ' + o.s + 'px ' + SANS; o.ls.forEach((l, i) => c.fillText(l, 100, y + 20 + o.s + i * o.s * 1.15)); y += bh + 20; }
+      if (cu) { c.fillStyle = '#FFFFFF'; c.font = 'italic 700 46px ' + SERIF; mkWrap(c, cu, W - 160).slice(0, 3).forEach((l, i) => c.fillText(l, 70, y + 60 + i * 58)); }
+      c.textAlign = 'left'; c.fillStyle = '#FFFFFF'; c.font = '700 40px ' + SANS; c.fillText(city ? (lang === 'hi' ? city + ' में आइए' : 'VISIT US · ' + city.toUpperCase()) : (lang === 'hi' ? 'दुकान पर आइए' : 'VISIT US TODAY'), 70, H - 70);
+    }
+  }
+  function mkOutlook(m) {
+    return Array.from(m.products.values()).filter((p) => p.u30 > 0 || p.u60 > 0).map((p) => {
+      const hasPrev = p.u60 > 0 || m.hasPrev; let next = p.u30;
+      if (hasPrev) next = Math.max(0, Math.min(p.u30 * 1.5, p.u30 + 0.5 * (p.u30 - p.u60)));
+      const ratio = p.u30 > 0 ? next / p.u30 : 1, dir = !hasPrev ? 'steady' : ratio >= 1.08 ? 'grow' : ratio <= 0.92 ? 'slow' : 'steady';
+      const margin = p.revC > 0 ? (p.revC - p.cost) / p.revC : null, ppu = p.u30 > 0 ? p.r30 / p.u30 : (p.units > 0 ? p.rev / p.units : 0);
+      const profitNow = margin !== null ? p.r30 * margin : null, profitNext = margin !== null ? next * ppu * margin : null;
+      return { p, next, dir, hasPrev, rev30: p.r30, revNext: next * ppu, profitNow, profitNext, margin };
+    }).sort((a, b) => b.revNext - a.revNext);
+  }
+  const DIRT = { grow: ['▲ may grow', '▲ बढ़ सकता है', 'up'], slow: ['▼ may slow down', '▼ घट सकता है', 'down'], steady: ['● about the same', '● लगभग वैसा ही', ''] };
+  function mkOutlookHtml(m) {
+    const rows = mkOutlook(m); if (!rows.length) return '<div class="card"><p>' + T('Not enough sales in the last 30 days to look ahead.', 'आगे देखने के लिए पिछले 30 दिन में बिक्री काफ़ी नहीं है।') + '</p></div>';
+    const tot30 = rows.reduce((a, r) => a + r.rev30, 0), totN = rows.reduce((a, r) => a + r.revNext, 0), g = rows.filter((r) => r.dir === 'grow'), s = rows.filter((r) => r.dir === 'slow');
+    const withP = rows.filter((r) => r.profitNext !== null).map((r) => Object.assign({ gain: r.profitNext - r.profitNow }, r)).sort((a, b) => b.gain - a.gain);
+    const tile = (l, v, sub, cls) => '<div class="kpi' + (cls ? ' ' + cls : '') + '"><div class="kpi-l">' + l + '</div><div class="kpi-v">' + v + '</div><div class="kpi-s">' + sub + '</div></div>';
+    const growth = withP.filter((r) => r.gain > 0).slice(0, 3);
+    return '<div class="kpis">' + tile(T('Sales last 30 days', 'पिछले 30 दिन की बिक्री'), inr(tot30), T('what happened', 'जो हो चुका')) +
+      tile(T('Estimated next month', 'अगले महीने का अंदाज़ा'), inr(totN), (totN >= tot30 ? '▲ ' : '▼ ') + (tot30 > 0 ? Math.abs((totN / tot30 - 1) * 100).toFixed(1) : '0') + '% ' + T('vs now (estimate)', 'अभी से (अंदाज़ा)'), totN >= tot30 ? 'up' : 'down') +
+      tile(T('Items that may grow', 'बढ़ सकने वाले आइटम'), String(g.length), T('selling faster than before', 'पहले से तेज़ बिक रहे'), 'up') +
+      tile(T('Items that may slow', 'घट सकने वाले आइटम'), String(s.length), T('selling slower than before', 'पहले से धीमे बिक रहे'), s.length ? 'down' : '') + '</div>' +
+      '<div class="note-soft">' + T('This is an estimate from your last two months: if an item sold more this month than last month, we expect it to keep growing, but by less. It is not a promise. Festivals, weather and prices can change it.', 'यह आपके पिछले दो महीनों से लगाया गया अंदाज़ा है: जो आइटम पिछले महीने से इस महीने ज़्यादा बिका, उसके बढ़ते रहने की उम्मीद है, पर कम रफ़्तार से। यह वादा नहीं है। त्योहार, मौसम और भाव इसे बदल सकते हैं।') + '</div>' +
+      (growth.length ? '<div class="card" style="margin-top:12px"><h4>' + T('What may grow your profit next month', 'अगले महीने मुनाफ़ा क्या बढ़ा सकता है') + '</h4><ul class="t">' + growth.map((r) => '<li><b>' + esc(r.p.product) + '</b>: ' + T('about ' + fmt(r.next, 0) + ' units, profit may go up by about ' + inr(r.gain) + '. Feature it in your posts and keep stock ready.', 'लगभग ' + fmt(r.next, 0) + ' पीस, मुनाफ़ा लगभग ' + inr(r.gain) + ' बढ़ सकता है। इसे अपनी पोस्ट में दिखाएँ और स्टॉक तैयार रखें।') + '</li>').join('') + '</ul></div>' : '') +
+      (s.length ? '<div class="card" style="margin-top:12px"><h4>' + T('Slowing items: give them a push', 'धीमे पड़ते आइटम: इन्हें थोड़ा धक्का दें') + '</h4><ul class="t">' + s.slice(0, 4).map((r) => '<li><b>' + esc(r.p.product) + '</b>: ' + T('sold ' + fmt(r.p.u30, 0) + ' units this month, may fall to about ' + fmt(r.next, 0) + '. Try a small offer or a bundle post.', 'इस महीने ' + fmt(r.p.u30, 0) + ' पीस बिके, लगभग ' + fmt(r.next, 0) + ' तक घट सकते हैं। छोटा ऑफ़र या बंडल पोस्ट आज़माएँ।') + '</li>').join('') + '</ul></div>' : '') +
+      '<div class="card tablewrap" style="margin-top:12px"><table><thead><tr><th>' + T('Product', 'प्रोडक्ट') + '</th><th>' + T('Month before', 'पिछला महीना') + '</th><th>' + T('This month', 'यह महीना') + '</th><th>' + T('Next month (est.)', 'अगला महीना (अंदाज़ा)') + '</th><th>' + T('Outlook', 'रुझान') + '</th></tr></thead><tbody>' +
+      rows.slice(0, 12).map((r) => '<tr><td>' + esc(r.p.product) + '</td><td>' + fmt(r.p.u60, 0) + '</td><td>' + fmt(r.p.u30, 0) + '</td><td>' + fmt(r.next, 0) + '</td><td class="' + DIRT[r.dir][2] + '">' + T(DIRT[r.dir][0], DIRT[r.dir][1]) + '</td></tr>').join('') + '</tbody></table></div>' + aiCard('marketing');
+  }
+  function mkPlanData(m) {
+    const best = m.weekday.filter((x) => x.n >= 3).sort((a, b) => b.avg - a.avg), top = best[0], low = best[best.length - 1] && best.length > 2 ? best[best.length - 1] : null;
+    const prods = Array.from(m.products.values()).sort((a, b) => b.rev - a.rev), slow = prods.slice().filter((p) => p.u30 > 0).sort((a, b) => a.u30 - b.u30)[0], fest = mtFestText();
+    const out = [], now = new Date();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), wi = (d.getDay() + 6) % 7, nxt = (wi + 1) % 7, iso = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      let txt, why;
+      if (top && nxt === top.i) { txt = T('Post this week\'s offer on ' + (prods[0] ? prods[0].product : 'your best item') + ' as a reminder for tomorrow.', 'कल के लिए याद दिलाने वाली पोस्ट डालें: ' + (prods[0] ? prods[0].product : 'आपके सबसे अच्छे आइटम') + ' का ऑफ़र।'); why = T('Tomorrow (' + WEEKDAYS[nxt] + ') is your busiest day.', 'कल (' + WD_HI[nxt] + ') आपका सबसे अच्छा दिन है।'); }
+      else if (low && wi === low.i) { txt = T('Run a small offer on ' + (slow ? slow.product : 'a slow item') + ' to bring people in.', (slow ? slow.product : 'धीमे आइटम') + ' पर छोटा ऑफ़र चलाएँ ताकि लोग आएँ।'); why = T(WEEKDAYS[wi] + ' is usually your quietest day.', WD_HI[wi] + ' आमतौर पर आपका सबसे शांत दिन है।'); }
+      else if (fest && i === 1) { txt = T(fest.name + ' is in ' + fest.left + ' days: post a countdown and your festival offer.', fest.name + ' में ' + fest.left + ' दिन बचे: काउंटडाउन और त्योहार का ऑफ़र पोस्ट करें।'); why = T('Festival coming up.', 'त्योहार आने वाला है।'); }
+      else { const rot = [T('Spotlight your top seller: ' + (prods[0] ? prods[0].product : 'best item') + '.', 'अपने सबसे ज़्यादा बिकने वाले आइटम को दिखाएँ: ' + (prods[0] ? prods[0].product : '') + '।'), T('Share a thank-you or a happy-customer message.', 'धन्यवाद या खुश ग्राहक का संदेश डालें।'), T('Show a new or slow item: ' + (slow ? slow.product : 'any item') + '.', 'कोई नया या धीमा आइटम दिखाएँ: ' + (slow ? slow.product : '') + '।'), T('Post a tip or a short story about your shop.', 'अपनी दुकान की कोई टिप या छोटी कहानी डालें।')]; txt = rot[i % rot.length]; why = T('Steady posting keeps customers remembering you.', 'लगातार पोस्ट से ग्राहक आपको याद रखते हैं।'); }
+      out.push({ iso, name: T(WEEKDAYS[wi], WD_HI[wi]), date: fmtDate(iso), txt, why });
+    }
+    return out;
+  }
+  const MKT_TIMES = [['09:00–11:00', 'morning'], ['12:00–14:00', 'noon'], ['18:00–20:00', 'evening']];
+  function mkPlanHtml(m) {
+    const saved = store.get('storescope.mkplan') || {}, rows = mkPlanData(m);
+    return '<div class="note-soft">' + T('A simple 7-day posting plan built from your busy and quiet days, your festival and your items. Change any line, pick a time, and tick the day when you have posted. Posting times are general ideas, so watch when your own customers are online.', 'आपके व्यस्त और शांत दिनों, त्योहार और आइटम से बना 7 दिन का सरल पोस्टिंग प्लान। कोई भी लाइन बदलें, समय चुनें, और पोस्ट करने पर दिन पर टिक करें। समय सिर्फ़ आम सुझाव हैं, अपने ग्राहकों के ऑनलाइन होने का समय देखते रहें।') + '</div>' +
+      '<div class="tt">' + rows.map((r) => { const s = saved[r.iso] || {}; return '<div class="card ttrow' + (s.done ? ' done' : '') + '" data-iso="' + r.iso + '"><div class="ttd"><b>' + esc(r.name) + '</b><span>' + esc(r.date) + '</span></div><div class="ttm"><input class="ttt" type="text" maxlength="160" value="' + esc(s.t !== undefined ? s.t : r.txt) + '" aria-label="' + T('What to post', 'क्या पोस्ट करें') + '"><div class="small">' + esc(r.why) + '</div></div><div class="ttc"><select class="ttw" aria-label="' + T('Time', 'समय') + '">' + MKT_TIMES.map((x, i) => '<option value="' + i + '"' + ((s.w !== undefined ? s.w : 2) === i ? ' selected' : '') + '>' + x[0] + '</option>').join('') + '</select><label class="chk"><input class="ttk" type="checkbox"' + (s.done ? ' checked' : '') + '> ' + T('Posted', 'पोस्ट हुआ') + '</label></div></div>'; }).join('') + '</div>' +
+      '<div class="btnrow" style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" data-act="mkcopy">' + T('Copy timetable', 'टाइमटेबल कॉपी करें') + '</button> <button type="button" class="btn btn-ghost btn-sm" data-act="mkreset">' + T('Reset plan', 'प्लान रीसेट करें') + '</button> <button type="button" class="btn btn-ghost btn-sm" data-act="mkprint">' + T('Print', 'प्रिंट') + '</button></div>';
+  }
+  function mkPostHtml(m) {
+    const f = MKT.f, prods = Array.from(m.products.values()).sort((a, b) => b.rev - a.rev).slice(0, 25), fest = mtFestText();
+    const fld = (id, label, inner) => '<label class="fld"><span>' + label + '</span>' + inner + '</label>';
+    const inp = (id, key, ph, max) => '<input id="' + id + '" type="text" maxlength="' + max + '" value="' + esc(f[key]) + '" placeholder="' + esc(ph) + '">';
+    return '<div class="mkgrid"><div class="card mkform"><h4>' + T('1. Choose what to promote', '1. क्या प्रचार करना है चुनें') + '</h4>' +
+      fld('mtProd', T('Product', 'प्रोडक्ट'), '<select id="mtProd"><option value="*"' + (f.prod === '*' ? ' selected' : '') + '>' + T('Whole shop', 'पूरी दुकान') + '</option>' + prods.map((p) => '<option value="' + esc(p.product) + '"' + (f.prod === p.product ? ' selected' : '') + '>' + esc(p.product) + '</option>').join('') + '</select>') +
+      fld('mtOffer', T('Offer', 'ऑफ़र'), inp('mtOffer', 'offer', T('10% off this week', 'इस हफ़्ते 10% की छूट'), 60)) +
+      fld('mtHead', T('Big heading on the image (optional)', 'इमेज पर बड़ा शीर्षक (वैकल्पिक)'), inp('mtHead', 'head', T('Leave empty to use the product name', 'खाली छोड़ें तो प्रोडक्ट का नाम आएगा'), 50)) +
+      fld('mtCustom', T('Your own line (optional)', 'आपकी अपनी लाइन (वैकल्पिक)'), inp('mtCustom', 'custom', T('For example: Fresh stock, free delivery today', 'जैसे: ताज़ा माल, आज फ़्री डिलीवरी'), 90)) +
+      fld('mtCity', T('Area or city', 'इलाक़ा या शहर'), inp('mtCity', 'city', T('For example: Andheri', 'जैसे: अंधेरी'), 40)) +
+      '<div class="two-sel">' + fld('mtTone', T('Style', 'अंदाज़'), '<select id="mtTone">' + [['friendly', 'Friendly', 'दोस्ताना'], ['festive', 'Festive', 'त्योहार वाला'], ['short', 'Short', 'छोटा']].map((o) => '<option value="' + o[0] + '"' + (f.tone === o[0] ? ' selected' : '') + '>' + T(o[1], o[2]) + '</option>').join('') + '</select>') +
+      fld('mtPlat', T('Where to post', 'कहाँ पोस्ट करें'), '<select id="mtPlat">' + [['instagram', 'Instagram', 'Instagram'], ['facebook', 'Facebook', 'Facebook'], ['whatsapp', 'WhatsApp status', 'WhatsApp स्टेटस']].map((o) => '<option value="' + o[0] + '"' + (f.plat === o[0] ? ' selected' : '') + '>' + T(o[1], o[2]) + '</option>').join('') + '</select>') + '</div>' +
+      (fest ? '<label class="chk"><input id="mtFest" type="checkbox"' + (f.fest ? ' checked' : '') + '> ' + T('Add a ' + fest.name + ' greeting (' + fest.left + ' days away)', fest.name + ' की शुभकामना जोड़ें (' + fest.left + ' दिन दूर)') + '</label>' : '') +
+      '<h4 style="margin-top:12px">' + T('2. Pick the look', '2. लुक चुनें') + '</h4><div class="layouts" role="group" aria-label="' + T('Poster style', 'पोस्टर का स्टाइल') + '">' + MKT_LAYOUTS.map((l) => '<button type="button" class="lay' + (MKT.layout === l[0] ? ' on' : '') + '" data-lay="' + l[0] + '" aria-pressed="' + (MKT.layout === l[0]) + '">' + T(l[1], l[2]) + '</button>').join('') + '</div><div class="icons" role="group" aria-label="' + T('Picture on the poster', 'पोस्टर की तस्वीर') + '">' + POSTER_ICONS.map((i) => '<button type="button" class="ico' + (f.icon === i ? ' on' : '') + '" data-ico="' + i + '" aria-pressed="' + (f.icon === i) + '">' + i + '</button>').join('') + '</div><div class="swatches">' + MKT_THEMES.map((t, i) => '<button type="button" class="sw' + (MKT.theme === i ? ' on' : '') + '" data-th="' + i + '" style="background:linear-gradient(135deg,' + t.a + ',' + t.b + ')" aria-label="' + t.n + '" aria-pressed="' + (MKT.theme === i) + '"></button>').join('') +
+      '<select id="mtSize" aria-label="' + T('Image size', 'इमेज का साइज़') + '"><option value="sq"' + (MKT.size === 'sq' ? ' selected' : '') + '>' + T('Square post', 'चौकोर पोस्ट') + '</option><option value="story"' + (MKT.size === 'story' ? ' selected' : '') + '>' + T('Story', 'स्टोरी') + '</option></select></div></div>' +
+      '<div class="card mkprev"><h4>' + T('Your image', 'आपकी इमेज') + '</h4><canvas id="mtCanvas" width="1080" height="1080" aria-label="' + T('Preview of your post image', 'आपकी पोस्ट इमेज का प्रीव्यू') + '"></canvas><div class="small">' + T('The image is made on your device from a template. It is not an AI picture and nothing is uploaded.', 'यह इमेज आपके डिवाइस पर टेम्पलेट से बनती है। यह AI की बनाई तस्वीर नहीं है और कुछ अपलोड नहीं होता।') + '</div><div class="btnrow"><button type="button" class="btn btn-primary btn-sm" data-act="mkdl">' + T('Download image (PNG)', 'इमेज डाउनलोड करें (PNG)') + '</button></div></div></div>' +
+      '<div class="card" style="margin-top:12px"><h4>' + T('3. Your caption (you can edit it)', '3. आपका कैप्शन (आप बदल सकते हैं)') + '</h4><textarea id="mtCaption" rows="6" maxlength="700" style="width:100%">' + esc(mtCaption()) + '</textarea><div class="btnrow"><button type="button" class="btn btn-ghost btn-sm" data-act="mkagain">' + T('Write another', 'दूसरा लिखें') + '</button> <button type="button" class="btn btn-ghost btn-sm" data-act="mkai">✨ ' + T('Improve with AI', 'AI से सुधारें') + '</button> <button type="button" class="btn btn-ghost btn-sm" data-act="mkcopycap">' + T('Copy caption', 'कैप्शन कॉपी करें') + '</button> <span id="mtWa"></span></div><div class="small" id="mtAiMsg" aria-live="polite"></div></div>';
+  }
+  function renderMarketing() {
+    const m = cur().m; mkInit(m);
+    const seg = [['post', 'Post maker', 'पोस्ट बनाएँ'], ['next', 'Next month outlook', 'अगले महीने का रुझान'], ['plan', 'Posting timetable', 'पोस्टिंग टाइमटेबल']];
+    $('#panel-marketing').innerHTML = '<div class="section-title"><h3>' + T('Marketing', 'मार्केटिंग') + '</h3><span class="note-hand">' + T('posts, images and a plan', 'पोस्ट, इमेज और प्लान') + '</span></div>' +
+      '<div class="seg" role="group" aria-label="' + T('Marketing tools', 'मार्केटिंग टूल') + '">' + seg.map((s) => '<button type="button" data-mk="' + s[0] + '" class="' + (MKT.v === s[0] ? 'on' : '') + '" aria-pressed="' + (MKT.v === s[0]) + '">' + T(s[1], s[2]) + '</button>').join('') + '</div>' +
+      (MKT.v === 'post' ? mkPostHtml(m) : MKT.v === 'next' ? mkOutlookHtml(m) : mkPlanHtml(m));
+    if (MKT.v === 'post') { drawPoster(); mkWa(); }
+    applyTips();
+  }
+  function mkWa() { const b = $('#mtCaption'), s = $('#mtWa'); if (b && s) s.innerHTML = waBtn(b.value, ''); }
+  function mkLive() { const ta = $('#mtCaption'); if (ta) { ta.value = mtCaption(); mkWa(); } drawPoster(); }
+  document.addEventListener('input', (e) => {
+    const t = e.target; if (!t.closest || !t.closest('#panel-marketing')) return;
+    const map = { mtOffer: 'offer', mtHead: 'head', mtCustom: 'custom', mtCity: 'city' };
+    if (map[t.id]) { MKT.f[map[t.id]] = t.value; if (t.id === 'mtCity') store.set('storescope.city', t.value.slice(0, 40)); mkLive(); }
+    else if (t.id === 'mtCaption') mkWa();
+    else if (t.classList.contains('ttt')) mkSavePlan(t);
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target; if (!t.closest || !t.closest('#panel-marketing')) return;
+    if (t.id === 'mtProd') { MKT.f.prod = t.value; MKT.variant = 0; mkLive(); }
+    else if (t.id === 'mtTone') { MKT.f.tone = t.value; MKT.variant = 0; mkLive(); }
+    else if (t.id === 'mtPlat') { MKT.f.plat = t.value; mkLive(); }
+    else if (t.id === 'mtFest') { MKT.f.fest = t.checked; mkLive(); }
+    else if (t.id === 'mtSize') { MKT.size = t.value; drawPoster(); }
+    else if (t.classList.contains('ttw') || t.classList.contains('ttk')) mkSavePlan(t);
+  });
+  function mkSavePlan(el) {
+    const row = el.closest('.ttrow'); if (!row) return; const all = store.get('storescope.mkplan') || {};
+    all[row.dataset.iso] = { t: row.querySelector('.ttt').value.slice(0, 160), w: +row.querySelector('.ttw').value, done: row.querySelector('.ttk').checked };
+    store.set('storescope.mkplan', all); row.classList.toggle('done', row.querySelector('.ttk').checked);
+  }
+  document.addEventListener('click', async (e) => {
+    const root = e.target.closest && e.target.closest('#panel-marketing'); if (!root) return;
+    const sg = e.target.closest('[data-mk]'); if (sg) { MKT.v = sg.dataset.mk; renderMarketing(); return; }
+    const ly = e.target.closest('[data-lay]'); if (ly) { MKT.layout = ly.dataset.lay; $$('#panel-marketing .lay').forEach((b) => { const on = b.dataset.lay === MKT.layout; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); drawPoster(); return; }
+    const ic = e.target.closest('[data-ico]'); if (ic) { MKT.f.icon = ic.dataset.ico; $$('#panel-marketing .ico').forEach((b) => { const on = b.dataset.ico === MKT.f.icon; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); drawPoster(); return; }
+    const th = e.target.closest('[data-th]'); if (th) { MKT.theme = +th.dataset.th; $$('#panel-marketing .sw').forEach((b) => { const on = +b.dataset.th === MKT.theme; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); drawPoster(); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
+    if (a === 'mkdl') { $('#mtCanvas').toBlob((bl) => { const u = URL.createObjectURL(bl), l = document.createElement('a'); l.href = u; l.download = 'storescope-post-' + todayIso() + '.png'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }, 'image/png'); }
+    else if (a === 'mkagain') { MKT.variant = (MKT.variant + 1) % 3; $('#mtCaption').value = mtCaption(); mkWa(); }
+    else if (a === 'mkcopycap') copyText($('#mtCaption').value, b);
+    else if (a === 'mkai') {
+      const ta = $('#mtCaption'), msg = $('#mtAiMsg'); msg.textContent = T('Asking the AI to polish your caption…', 'AI से कैप्शन सुधरवा रहे हैं…'); b.disabled = true;
+      try {
+        const hdr = { 'Content-Type': 'application/json' }, tk = window.SSAuth && window.SSAuth.token(); if (tk) hdr.Authorization = 'Bearer ' + tk;
+        const res = await fetch('/.netlify/functions/chat', { method: 'POST', headers: hdr, body: JSON.stringify({ task: 'rewrite', question: ta.value.slice(0, 600), lang, summary: {} }) });
+        if (res.status === 401) { msg.textContent = T('Please sign in to use the AI helper.', 'AI हेल्पर इस्तेमाल करने के लिए साइन इन करें।'); return; }
+        if (!res.ok) throw new Error('x'); const j = await res.json(); const t = String(j.answer || '').slice(0, 700).trim();
+        if (t) { ta.value = t; mkWa(); msg.textContent = T('Done. Please read it before you post.', 'हो गया। पोस्ट करने से पहले पढ़ लें।'); } else msg.textContent = T('The AI could not improve this one. Your caption is unchanged.', 'AI इसे सुधार नहीं पाया। आपका कैप्शन वैसा ही है।');
+      } catch (err) { msg.textContent = T('The AI helper is not available right now. Your caption is unchanged.', 'AI हेल्पर अभी उपलब्ध नहीं है। आपका कैप्शन वैसा ही है।'); } finally { b.disabled = false; }
+    }
+    else if (a === 'mkreset') { store.set('storescope.mkplan', {}); renderMarketing(); }
+    else if (a === 'mkcopy') { const txt = $$('#panel-marketing .ttrow').map((r) => r.querySelector('.ttd b').textContent + ' ' + r.querySelector('.ttd span').textContent + ', ' + MKT_TIMES[+r.querySelector('.ttw').value][0] + ': ' + r.querySelector('.ttt').value).join('\n'); copyText(txt, b); }
+    else if (a === 'mkprint') window.print();
+  });
+
+  /* ---------------- calendar: plan messages by date, get a reminder, review once, send ---------------- */
+  const CAL = { ym: null, review: null, draftDate: '' };
+  const calItems = () => (store.get('storescope.cal') || []).filter((x) => x && x.id);
+  const calSave = (a) => store.set('storescope.cal', a.slice(0, 200));
+  const custs = () => (store.get('storescope.custs') || []).filter((x) => x && x.id);
+  const custSave = (a) => store.set('storescope.custs', a.slice(0, 500));
+  const digits = (v) => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 10) d = '91' + d; return d.length >= 11 && d.length <= 15 ? d : ''; };
+  const calWa = (text, phone) => 'https://wa.me/' + (phone || '') + '?text=' + encodeURIComponent(text);
+  const calWhen = (x) => new Date(x.date + 'T' + (x.time || '09:00') + ':00');
+  const calDue = (x) => !x.sent && calWhen(x).getTime() <= Date.now();
+  const icsEsc = (t) => String(t || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+  const icsDt = (x, addMin) => { const d = new Date(calWhen(x).getTime() + (addMin || 0) * 60000); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + 'T' + pad(d.getHours()) + pad(d.getMinutes()) + '00'; };
+  function calIcs(x) {
+    const body = (x.ch === 'email' ? 'Email to ' : 'WhatsApp to ') + (x.to === 'all' ? 'my opted-in customers' : x.to) + ':\n\n' + x.msg;
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StoreScope//EN', 'BEGIN:VEVENT', 'UID:' + x.id + '@storescope', 'DTSTAMP:' + icsDt({ date: todayIso(), time: '00:00' }), 'DTSTART:' + icsDt(x), 'DTEND:' + icsDt(x, 15), 'SUMMARY:' + icsEsc('StoreScope: ' + x.title), 'DESCRIPTION:' + icsEsc(body), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc('Review and send: ' + x.title), 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  }
+  const calGoogle = (x) => 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('StoreScope: ' + x.title) + '&dates=' + icsDt(x) + '/' + icsDt(x, 15) + '&details=' + encodeURIComponent((x.ch === 'email' ? 'Email' : 'WhatsApp') + ' to ' + (x.to === 'all' ? 'my opted-in customers' : x.to) + ':\n\n' + x.msg);
+  function calStatus(x) { if (x.sent) return ['sent', T('Sent', 'भेजा गया')]; if (calDue(x)) return ['due', T('Due now: review and send', 'अभी भेजना है: देखकर भेजें')]; return ['soon', T('Scheduled', 'तय है')]; }
+  function calGrid() {
+    const now = new Date(), ym = CAL.ym || (CAL.ym = [now.getFullYear(), now.getMonth()]), first = new Date(ym[0], ym[1], 1), start = (first.getDay() + 6) % 7, days = new Date(ym[0], ym[1] + 1, 0).getDate();
+    const items = calItems(), mk = (d) => ym[0] + '-' + pad(ym[1] + 1) + '-' + pad(d), fest = {}; FESTIVALS.forEach((f) => { fest[f.date] = fname(f); });
+    let cells = ''; for (let i = 0; i < start; i++) cells += '<div class="cd empty"></div>';
+    for (let d = 1; d <= days; d++) { const iso = mk(d), its = items.filter((x) => x.date === iso), isT = iso === todayIso();
+      cells += '<button type="button" class="cd' + (isT ? ' today' : '') + (its.length ? ' has' : '') + '" data-cday="' + iso + '" title="' + esc(fest[iso] || '') + '"><span>' + d + '</span>' + (fest[iso] ? '<i class="fe" title="' + esc(fest[iso]) + '">🪔</i>' : '') + (its.length ? '<i class="dot">' + its.length + '</i>' : '') + '</button>'; }
+    const mn = (lang === 'hi' ? ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'] : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'])[ym[1]];
+    const wk = lang === 'hi' ? WD_HI_SHORT : WEEKDAYS.map((w) => w.slice(0, 3));
+    return '<div class="card calcard"><div class="calnav"><button type="button" class="btn btn-ghost btn-sm" data-cnav="-1" aria-label="' + T('Previous month', 'पिछला महीना') + '">‹</button><b>' + mn + ' ' + ym[0] + '</b><button type="button" class="btn btn-ghost btn-sm" data-cnav="1" aria-label="' + T('Next month', 'अगला महीना') + '">›</button></div><div class="calgrid">' + wk.map((w) => '<div class="cdh">' + w + '</div>').join('') + cells + '</div><div class="small">' + T('🪔 festival · numbers show how many messages you planned that day. Tap a day to plan one.', '🪔 त्योहार · अंक बताते हैं उस दिन कितने संदेश तय हैं। संदेश तय करने के लिए दिन दबाएँ।') + '</div></div>';
+  }
+  function calReviewHtml(x) {
+    const cs = custs().filter((c) => c.optin && digits(c.phone));
+    let body = '<div class="card calreview"><h4>' + T('Review, then send', 'देखिए, फिर भेजिए') + '</h4><div class="small">' + esc(x.title) + ' · ' + esc(fmtDate(x.date)) + ' ' + esc(x.time || '') + '</div><textarea id="calMsgEdit" rows="5" maxlength="900" style="width:100%">' + esc(x.msg) + '</textarea>';
+    if (x.ch === 'email') {
+      body += '<div class="btnrow"><a id="calMail" class="btn btn-primary btn-sm" href="#">' + T('Open in my email app', 'अपने ईमेल ऐप में खोलें') + '</a></div>';
+    } else if (x.to === 'all') {
+      body += '<p class="small">' + T('One message per customer who agreed to receive messages. Each button opens WhatsApp with the message ready. You press send.', 'हर उस ग्राहक के लिए एक संदेश जिसने संदेश पाने की हामी भरी है। हर बटन WhatsApp में संदेश तैयार करके खोलता है। भेजना आप दबाते हैं।') + '</p>' +
+        (cs.length ? '<div class="queue">' + cs.map((c) => '<div class="qrow" data-qid="' + c.id + '"><span>' + esc(c.name) + '</span><a class="btn btn-ghost btn-sm" data-qs="' + c.id + '" target="_blank" rel="noopener noreferrer" href="#">' + T('Open WhatsApp', 'WhatsApp खोलें') + '</a><label class="chk"><input type="checkbox" class="qdone"> ' + T('Sent', 'भेजा') + '</label></div>').join('') + '</div>' : '<p class="small">' + T('No customers yet. Add customers who agreed to messages in the list below.', 'अभी कोई ग्राहक नहीं। नीचे की सूची में संदेश पाने की हामी भरने वाले ग्राहक जोड़ें।') + '</p>');
+    } else {
+      body += '<div class="btnrow"><a id="calWaOne" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer" href="#">' + T('Open in WhatsApp', 'WhatsApp में खोलें') + '</a></div>';
+    }
+    return body + '<div class="btnrow"><button type="button" class="btn btn-ghost btn-sm" data-cal="sent" data-id="' + x.id + '">' + T('Mark as sent', 'भेजा हुआ मानें') + '</button> <button type="button" class="btn btn-ghost btn-sm" data-cal="closerev">' + T('Close', 'बंद करें') + '</button></div></div>';
+  }
+  function calFixLinks() {
+    const x = calItems().find((i) => i.id === CAL.review); if (!x) return; const ta = $('#calMsgEdit'); if (!ta) return; const txt = ta.value;
+    const mail = $('#calMail'); if (mail) mail.href = 'mailto:' + encodeURIComponent(x.to) + '?subject=' + encodeURIComponent(x.title) + '&body=' + encodeURIComponent(txt);
+    const one = $('#calWaOne'); if (one) one.href = calWa(txt, digits(x.to));
+    $$('#panel-calendar [data-qs]').forEach((a) => { const c = custs().find((k) => k.id === a.dataset.qs); if (c) a.href = calWa(txt.replace(/\{name\}/g, c.name), digits(c.phone)); });
+  }
+  function renderCalendar() {
+    const el = $('#panel-calendar'); if (!el) return; const items = calItems().sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))), cs = custs();
+    const f = CAL.draft || {}, dflt = CAL.draftDate || todayIso();
+    const row = (x) => { const st = calStatus(x); return '<div class="card calrow ' + st[0] + '"><div class="calwhen"><b>' + esc(fmtDate(x.date)) + '</b><span>' + esc(x.time || '') + '</span></div><div class="calmain"><b>' + esc(x.title) + '</b><div class="small">' + (x.ch === 'email' ? '✉️ ' + esc(x.to) : '💬 ' + (x.to === 'all' ? T('All customers who agreed', 'हामी भरने वाले सभी ग्राहक') : esc(x.to))) + ' · <span class="st">' + st[1] + '</span></div></div><div class="calact">' +
+      (x.sent ? '' : '<button type="button" class="btn btn-primary btn-sm" data-cal="review" data-id="' + x.id + '">' + T('Review and send', 'देखकर भेजें') + '</button>') +
+      '<button type="button" class="btn btn-ghost btn-sm" data-cal="ics" data-id="' + x.id + '">' + T('Add to phone calendar', 'फ़ोन कैलेंडर में जोड़ें') + '</button><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="' + esc(calGoogle(x)) + '">Google Calendar</a><button type="button" class="btn btn-ghost btn-sm" data-cal="del" data-id="' + x.id + '" aria-label="' + T('Delete', 'हटाएँ') + '">✕</button></div></div>'; };
+    const tpl = [['Festival offer', 'त्योहार का ऑफ़र'], ['Payment reminder', 'पैसे की याद'], ['Item back in stock', 'माल वापस आया']];
+    el.innerHTML = '<div class="section-title"><h3>' + T('Calendar', 'कैलेंडर') + '</h3><span class="note-hand">' + T('plan it, get a reminder, review once, send', 'तय करें, याद दिलवाएँ, एक बार देखें, भेजें') + '</span></div>' +
+      '<div class="note-soft">' + T('Plan a message or email for a date. On that day you get a reminder (in the app and in your own phone calendar). You read it once, see that it is right, and send it with one tap. Nothing is sent without you.', 'किसी तारीख़ के लिए संदेश या ईमेल तय करें। उस दिन आपको याद दिलाया जाता है (ऐप में और आपके फ़ोन कैलेंडर में)। आप एक बार पढ़कर देखते हैं कि सही है, और एक टैप में भेज देते हैं। आपके बिना कुछ नहीं भेजा जाता।') + '</div>' +
+      '<div class="mkgrid">' + calGrid() +
+      '<div class="card calform"><h4>' + T('Plan a message', 'संदेश तय करें') + '</h4>' +
+      '<label class="fld"><span>' + T('Title', 'शीर्षक') + '</span><input id="calTitle" type="text" maxlength="80" placeholder="' + T('For example: Diwali offer to regulars', 'जैसे: नियमित ग्राहकों को दिवाली ऑफ़र') + '"></label>' +
+      '<div class="two-sel"><label class="fld"><span>' + T('Date', 'तारीख़') + '</span><input id="calDate" type="date" value="' + dflt + '"></label><label class="fld"><span>' + T('Time', 'समय') + '</span><input id="calTime" type="time" value="09:00"></label></div>' +
+      '<div class="two-sel"><label class="fld"><span>' + T('Send by', 'कैसे भेजें') + '</span><select id="calCh"><option value="wa">WhatsApp</option><option value="email">' + T('Email', 'ईमेल') + '</option></select></label><label class="fld"><span id="calToL">' + T('To', 'किसे') + '</span><input id="calTo" type="text" maxlength="80" placeholder="' + T('all, or a phone number', 'all, या फ़ोन नंबर') + '" value="all"></label></div>' +
+      '<label class="fld"><span>' + T('Message (use {name} for the customer\'s name)', 'संदेश (ग्राहक के नाम के लिए {name} लिखें)') + '</span><textarea id="calMsg" rows="4" maxlength="900"></textarea></label>' +
+      '<div class="btnrow">' + tpl.map((t, i) => '<button type="button" class="btn btn-ghost btn-sm" data-ctpl="' + i + '">' + T(t[0], t[1]) + '</button>').join(' ') + '</div>' +
+      '<div class="btnrow"><button type="button" class="btn btn-primary" data-cal="add">' + T('Add to calendar', 'कैलेंडर में जोड़ें') + '</button> <button type="button" class="btn btn-ghost btn-sm" data-cal="notify">' + T('Turn on reminders in this browser', 'इस ब्राउज़र में रिमाइंडर चालू करें') + '</button></div><div class="small" id="calMsgNote" aria-live="polite"></div></div></div>' +
+      (CAL.review && items.find((i) => i.id === CAL.review) ? calReviewHtml(items.find((i) => i.id === CAL.review)) : '') +
+      '<div class="section-title" style="margin-top:16px"><h3>' + T('Planned messages', 'तय किए गए संदेश') + '</h3></div>' + (items.length ? items.map(row).join('') : '<div class="card"><p>' + T('Nothing planned yet. Add your first message above.', 'अभी कुछ तय नहीं है। ऊपर अपना पहला संदेश जोड़ें।') + '</p></div>') +
+      '<div class="section-title" style="margin-top:16px"><h3>' + T('My customers who agreed to messages', 'संदेश पाने की हामी भरने वाले मेरे ग्राहक') + '</h3></div>' +
+      '<div class="card"><div class="small">' + T('Only add people who agreed to hear from your shop. This list stays on this device. The AI never sees it.', 'सिर्फ़ उन्हीं को जोड़ें जिन्होंने आपकी दुकान से संदेश पाने के लिए हामी भरी है। यह सूची इसी डिवाइस पर रहती है। AI इसे कभी नहीं देखता।') + '</div>' +
+      '<div class="custadd"><input id="cuName" type="text" maxlength="40" placeholder="' + T('Name', 'नाम') + '" aria-label="' + T('Name', 'नाम') + '"><input id="cuPhone" type="tel" maxlength="16" placeholder="' + T('Phone, like 98xxxxxx12', 'फ़ोन, जैसे 98xxxxxx12') + '" aria-label="' + T('Phone', 'फ़ोन') + '"><label class="chk"><input id="cuOpt" type="checkbox" checked> ' + T('Agreed to messages', 'संदेश की हामी है') + '</label><button type="button" class="btn btn-ghost btn-sm" data-cal="addcust">' + T('Add', 'जोड़ें') + '</button></div><div class="small" id="cuNote" aria-live="polite"></div>' +
+      (cs.length ? '<div class="tablewrap"><table><thead><tr><th>' + T('Name', 'नाम') + '</th><th>' + T('Phone', 'फ़ोन') + '</th><th>' + T('Agreed', 'हामी') + '</th><th></th></tr></thead><tbody>' + cs.map((c) => '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.phone) + '</td><td>' + (c.optin ? '✓' : '–') + '</td><td><button type="button" class="btn btn-ghost btn-sm" data-cal="delcust" data-id="' + c.id + '" aria-label="' + T('Remove', 'हटाएँ') + '">✕</button></td></tr>').join('') + '</tbody></table></div>' : '') + '</div>' +
+      '<div class="card" style="margin-top:12px"><h4>' + T('What about fully automatic sending?', 'पूरी तरह अपने-आप भेजने का क्या?') + '</h4><p class="small">' + T('Messages going out by themselves to customers needs the WhatsApp Business Platform: a verified business account, pre-approved message templates, per-message charges and a server that runs in the background. We have not turned that on in this prototype. Today the app prepares each message and opens WhatsApp for you, so you stay in control and follow WhatsApp\'s rules about consent. Automatic sending is a planned next step.', 'ग्राहकों को अपने-आप संदेश जाने के लिए WhatsApp Business Platform चाहिए: सत्यापित बिज़नेस अकाउंट, पहले से मंज़ूर टेम्पलेट, हर संदेश का शुल्क और बैकग्राउंड में चलने वाला सर्वर। इस प्रोटोटाइप में हमने यह चालू नहीं किया है। आज ऐप हर संदेश तैयार करके WhatsApp खोल देता है, इसलिए नियंत्रण आपके पास रहता है और WhatsApp के सहमति नियम भी निभते हैं। अपने-आप भेजना अगला कदम है।') + '</p></div>';
+    calFixLinks(); applyTips();
+  }
+  function calRemind() {
+    const bar = $('#remindBar'); if (!bar) return; const due = calItems().filter(calDue);
+    if (!due.length || $('#app').hidden) { bar.hidden = true; return; }
+    bar.hidden = false; bar.innerHTML = '📅 <b>' + T(due.length + ' message(s) are due:', due.length + ' संदेश भेजने का समय हो गया:') + '</b> ' + esc(due.slice(0, 2).map((x) => x.title).join(', ')) + ' <button type="button" class="btn btn-primary btn-sm" data-cal="gorev">' + T('Review and send', 'देखकर भेजें') + '</button>';
+    due.forEach((x) => { if (x.notified) return; if (window.Notification && Notification.permission === 'granted') { try { new Notification('StoreScope', { body: T('Time to review and send: ', 'देखकर भेजने का समय: ') + x.title }); } catch (e) { /* ignore */ } } const all = calItems(); const i = all.findIndex((y) => y.id === x.id); if (i >= 0) { all[i].notified = true; calSave(all); } });
+  }
+  setInterval(calRemind, 30000);
+  document.addEventListener('input', (e) => { if (e.target.id === 'calMsgEdit') calFixLinks(); });
+  document.addEventListener('click', (e) => {
+    const root = e.target.closest && e.target.closest('#panel-calendar, #remindBar'); if (!root) return;
+    const nav = e.target.closest('[data-cnav]'); if (nav) { const y = CAL.ym; const d = new Date(y[0], y[1] + +nav.dataset.cnav, 1); CAL.ym = [d.getFullYear(), d.getMonth()]; renderCalendar(); return; }
+    const day = e.target.closest('[data-cday]'); if (day) { CAL.draftDate = day.dataset.cday; const dd = $('#calDate'); if (dd) dd.value = CAL.draftDate; return; }
+    const tp = e.target.closest('[data-ctpl]'); if (tp) { const t = [0, 1, 2][+tp.dataset.ctpl]; const msg = $('#calMsg'); const names = lang === 'hi' ? 3 : 2; const list = ['Festival offer', 'Payment reminder', 'Item back in stock']; $('#calTitle').value = $('#calTitle').value || T(list[t], ['त्योहार का ऑफ़र', 'पैसे की याद', 'माल वापस आया'][t]); msg.value = calTemplates()[t]; return; }
+    const b = e.target.closest('[data-cal]'); if (!b) return; const a = b.dataset.cal, id = b.dataset.id;
+    if (a === 'add') {
+      const x = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: $('#calTitle').value.trim().slice(0, 80), date: $('#calDate').value, time: $('#calTime').value || '09:00', ch: $('#calCh').value, to: ($('#calTo').value.trim() || 'all').slice(0, 80), msg: $('#calMsg').value.trim().slice(0, 900), sent: false }, note = $('#calMsgNote');
+      if (!x.title || !x.date || !x.msg) { note.textContent = T('Please fill the title, date and message.', 'कृपया शीर्षक, तारीख़ और संदेश भरें।'); return; }
+      if (x.ch === 'email' && !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(x.to)) { note.textContent = T('For email, type one email address in "To".', 'ईमेल के लिए "किसे" में एक ईमेल पता लिखें।'); return; }
+      if (x.ch === 'wa' && x.to !== 'all' && !digits(x.to)) { note.textContent = T('For WhatsApp, type "all" or one phone number.', 'WhatsApp के लिए "all" या एक फ़ोन नंबर लिखें।'); return; }
+      const all = calItems(); all.push(x); calSave(all); CAL.draftDate = ''; renderCalendar(); calRemind(); return;
+    }
+    if (a === 'notify') { const note = $('#calMsgNote'); if (!window.Notification) { note.textContent = T('This browser cannot show reminders. Use "Add to phone calendar" instead.', 'यह ब्राउज़र रिमाइंडर नहीं दिखा सकता। इसके बजाय "फ़ोन कैलेंडर में जोड़ें" इस्तेमाल करें।'); return; } Notification.requestPermission().then((p) => { note.textContent = p === 'granted' ? T('Reminders are on while StoreScope is open in this browser. For reminders when it is closed, use "Add to phone calendar".', 'StoreScope इस ब्राउज़र में खुला हो तब रिमाइंडर चालू हैं। बंद होने पर भी रिमाइंडर के लिए "फ़ोन कैलेंडर में जोड़ें" इस्तेमाल करें।') : T('Reminders were not allowed.', 'रिमाइंडर की अनुमति नहीं मिली।'); }); return; }
+    if (a === 'gorev') { const d = calItems().find(calDue); showTab('calendar'); if (d) CAL.review = d.id; renderCalendar(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (a === 'review') { CAL.review = id; renderCalendar(); const r = $('.calreview'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (a === 'closerev') { CAL.review = null; renderCalendar(); return; }
+    if (a === 'sent' || a === 'del') { let all = calItems(); if (a === 'del') all = all.filter((y) => y.id !== id); else all.forEach((y) => { if (y.id === id) y.sent = true; }); calSave(all); if (CAL.review === id) CAL.review = null; renderCalendar(); calRemind(); return; }
+    if (a === 'ics') { const x = calItems().find((y) => y.id === id); if (!x) return; const bl = new Blob([calIcs(x)], { type: 'text/calendar' }), u = URL.createObjectURL(bl), l = document.createElement('a'); l.href = u; l.download = 'storescope-reminder.ics'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); return; }
+    if (a === 'addcust') {
+      const nm = $('#cuName').value.trim().slice(0, 40), ph = $('#cuPhone').value.trim(), note = $('#cuNote');
+      if (!nm || !digits(ph)) { note.textContent = T('Please type a name and a valid phone number.', 'कृपया नाम और सही फ़ोन नंबर लिखें।'); return; }
+      const all = custs(); all.push({ id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), name: nm, phone: ph.slice(0, 16), optin: $('#cuOpt').checked }); custSave(all); renderCalendar(); return;
+    }
+    if (a === 'delcust') { custSave(custs().filter((c) => c.id !== id)); renderCalendar(); }
+  });
+  const mkFestText = () => { try { const f = upcomingFestivals(1)[0]; return f ? { name: fname(f) } : null; } catch (e) { return null; } };
+  function calTemplates() { const fx = mkFestText(), sh = shopName() || T('our shop', 'हमारी दुकान'); return [
+    T('Hello {name}! ' + (fx ? fx.name + ' is coming. ' : '') + 'We have a special offer for you at ' + sh + '. Visit us or reply to order.', 'नमस्ते {name}! ' + (fx ? fx.name + ' आने वाला है। ' : '') + sh + ' पर आपके लिए ख़ास ऑफ़र है। दुकान पर आइए या जवाब देकर ऑर्डर करें।'),
+    T('Hello {name}, a gentle reminder about your pending payment at ' + sh + '. Thank you!', 'नमस्ते {name}, ' + sh + ' का आपका बाक़ी पैसा याद दिलाना था। धन्यवाद!'),
+    T('Hello {name}! Your favourite items are back in stock at ' + sh + '.', 'नमस्ते {name}! आपके पसंदीदा आइटम ' + sh + ' पर फिर आ गए हैं।')]; }
+
+  function cleanBanner() {
+    const c = cur().clean, st = c.stats, fixed = st.dateFixed + st.nameFixed, left = c.excluded.length - st.duplicates;
+    return '<div class="cleanbar" role="status"><span>✓ <b>' + T('Your data was checked and cleaned.', 'आपका डेटा जाँचकर साफ़ किया गया।') + '</b> ' +
+      T(c.used.length.toLocaleString('en-IN') + ' of ' + st.total.toLocaleString('en-IN') + ' rows are used. ' + fixed + ' fixed, ' + st.duplicates + ' duplicates removed, ' + left + ' left out.', st.total.toLocaleString('en-IN') + ' में से ' + c.used.length.toLocaleString('en-IN') + ' लाइनें इस्तेमाल हुईं। ' + fixed + ' ठीक कीं, ' + st.duplicates + ' दोहराई हटाईं, ' + left + ' छोड़ीं।') +
+      '</span> <button type="button" class="btn btn-ghost btn-sm" data-goto="health">' + T('See what was cleaned', 'देखें क्या साफ़ हुआ') + '</button></div>';
+  }
+  function anHead() {
+    return cleanBanner() + '<div class="seg" role="group" aria-label="' + T('Type of analysis', 'विश्लेषण का प्रकार') + '">' +
+      '<button type="button" data-an="normal" class="' + (AN.v === 'normal' ? 'on' : '') + '" aria-pressed="' + (AN.v === 'normal') + '">' + T('Normal: what happened', 'सामान्य: क्या हुआ') + '</button>' +
+      '<button type="button" data-an="predictive" class="' + (AN.v === 'predictive' ? 'on' : '') + '" aria-pressed="' + (AN.v === 'predictive') + '">' + T('Predictive: what may happen', 'आगे का अंदाज़ा: क्या हो सकता है') + '</button></div>' +
+      '<p class="small" style="margin:2px 0 6px">' + (AN.v === 'normal' ? T('Looks at sales that already happened: revenue, profit, best products.', 'जो बिक्री हो चुकी है उसे देखता है: बिक्री, मुनाफ़ा, सबसे अच्छे प्रोडक्ट।') : T('Uses your past sales to estimate the next 7 days and when items will run out. These are estimates, not promises.', 'आपकी पिछली बिक्री से अगले 7 दिन और माल कब ख़त्म होगा इसका अंदाज़ा लगाता है। ये अंदाज़े हैं, वादे नहीं।')) + '</p>';
+  }
+
+  /* ---------------- daily / weekly / monthly / yearly analysis on the Hisaab tab ---------------- */
+  const PER = { d: ['Day', 'दिन', 1, 14], w: ['Week', 'हफ़्ता', 7, 8], m: ['Month', 'महीना', 30, 12], y: ['Year', 'साल', 365, 12] };
+  function periodData(m) {
+    const rows = cur().clean.used, key = AN.p || 'm', len = PER[key][2], to = m.maxDay, from = Math.max(to - len + 1, m.minDay), pTo = from - 1, pFrom = pTo - len + 1;
+    const k = rangeK(rows, from, to), p = pFrom >= m.minDay ? rangeK(rows, pFrom, pTo) : null, size = key === 'y' ? 30 : len, buckets = [];
+    for (let i = 0; i < PER[key][3]; i++) { const e = to - i * size, st = e - size + 1; if (e < m.minDay) break; const x = rangeK(rows, Math.max(st, m.minDay), e); buckets.unshift({ label: size === 1 ? dayLabel(e) : dayLabel(Math.max(st, m.minDay)).split(' ').slice(0, 2).join(' '), rev: x.rev, profit: x.hasCost ? x.profit : null }); }
+    return { key, len, from, to, k, p, buckets, partial: (to - from + 1) < len };
+  }
+  function periodHtml(m) {
+    const pd = periodData(m), k = pd.k, p = pd.p, key = pd.key;
+    const seg = '<div class="seg seg-sm" role="group" aria-label="' + T('Choose a period', 'अवधि चुनें') + '">' + Object.keys(PER).map((x) => '<button type="button" data-ap="' + x + '" class="' + (key === x ? 'on' : '') + '" aria-pressed="' + (key === x) + '">' + T({ d: 'Daily', w: 'Weekly', m: 'Monthly', y: 'Yearly' }[x], { d: 'रोज़', w: 'हफ़्ते', m: 'महीने', y: 'साल' }[x]) + '</button>').join('') + '</div>';
+    const chg = (a, b) => (b && b > 0 ? ((a / b - 1) * 100) : null);
+    const tile = (l, v, a, b, hasP) => { const c = hasP ? chg(a, b) : null; return '<div class="kpi' + (c !== null ? (c >= 0 ? ' up' : ' down') : '') + '"><div class="kpi-l">' + l + '</div><div class="kpi-v">' + v + '</div><div class="kpi-s">' + (c === null ? T('no earlier period to compare', 'तुलना के लिए पिछली अवधि नहीं') : (c >= 0 ? '▲ ' : '▼ ') + Math.abs(c).toFixed(1) + '% ' + T('vs the period before', 'पिछली अवधि से')) + '</div></div>'; };
+    const ttl = { d: ['Daily analysis', 'रोज़ का विश्लेषण'], w: ['Weekly analysis', 'हफ़्ते का विश्लेषण'], m: ['Monthly analysis', 'महीने का विश्लेषण'], y: ['Yearly analysis', 'साल का विश्लेषण'] }[key];
+    const pl = pd.len === 1 ? dayLabel(pd.to) : dayLabel(pd.from) + ' – ' + dayLabel(pd.to);
+    return '<div class="card periodcard"><div class="aihead"><div><b>' + T(ttl[0], ttl[1]) + '</b><div class="small">' + esc(pl) + (pd.partial ? ' · ' + T('your file has less than a full ' + PER[key][0].toLowerCase(), 'आपकी फ़ाइल में पूरा ' + PER[key][1] + ' नहीं है') : '') + '</div></div>' + seg + '</div>' +
+      '<div class="kpis">' + tile(T('Sales', 'बिक्री'), inr(k.rev), k.rev, p && p.rev, !!p) + tile(T('Profit', 'मुनाफ़ा'), k.hasCost ? inr(k.profit) : '–', k.profit, p && p.profit, !!p && k.hasCost) + tile(T('Orders', 'ऑर्डर'), fmt(k.orders, 0), k.orders, p && p.orders, !!p) + tile(T('Units sold', 'बिके पीस'), fmt(k.units, 0), k.units, p && p.units, !!p) + '</div>' +
+      '<div class="chart-box" style="height:230px"><canvas id="chPeriod" aria-label="' + T('Sales for each ' + PER[key][0].toLowerCase() + ' in this analysis', 'इस विश्लेषण में हर ' + PER[key][1] + ' की बिक्री') + '"></canvas></div>' +
+      (k.top.length ? '<div class="small" style="margin-top:6px"><b>' + T('Top products in this period: ', 'इस अवधि के सबसे ऊपर प्रोडक्ट: ') + '</b>' + k.top.slice(0, 5).map((x) => esc(x[0]) + ' (' + inr(x[1]) + ')').join(', ') + '</div>' : '') + '</div>' + aiCard('period');
+  }
+  function periodChart(green, saffron, grid) {
+    const el = $('#chPeriod'); if (!el) return; const pd = periodData(cur().m);
+    charts.push(new Chart(el, { type: 'bar', data: { labels: pd.buckets.map((b) => b.label), datasets: [{ label: T('Sales', 'बिक्री'), data: pd.buckets.map((b) => Math.round(b.rev)), backgroundColor: pd.buckets.map((_, i) => (i === pd.buckets.length - 1 ? saffron : green)), borderRadius: 8 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { ticks: { callback: (v) => '₹' + Number(v).toLocaleString('en-IN') }, grid: { color: grid } }, x: { grid: { display: false } } } } }));
+  }
+
+  function predictiveHtml(m) {
+    const ps = Array.from(m.products.values()).filter((p) => p.cover !== null && p.avg30 > 0).sort((a, b) => a.cover - b.cover).slice(0, 10);
+    const best = m.weekday.reduce((bi, w, i, a) => (w.avg > a[bi].avg ? i : bi), 0);
+    return forecastHtml(m) +
+      '<div class="section-title"><h3>' + T('When will items run out?', 'माल कब ख़त्म होगा?') + '</h3><span class="note-hand">' + T('at your recent selling speed', 'आपकी हाल की बिक्री की रफ़्तार से') + '</span></div>' +
+      (ps.length ? '<div class="card tablewrap"><table><thead><tr><th>' + T('Product', 'प्रोडक्ट') + '</th><th>' + T('Stock now', 'अभी स्टॉक') + '</th><th>' + T('Sells per day', 'रोज़ बिकता है') + '</th><th>' + T('Runs out in', 'ख़त्म होगा') + '</th></tr></thead><tbody>' +
+        ps.map((p) => '<tr><td>' + esc(p.product) + '</td><td>' + fmt(p.stock, 0) + '</td><td>' + fmt(p.avg30) + '</td><td>' + (p.cover < 1 ? T('now', 'अभी') : T(fmt(p.cover, 0) + ' days', fmt(p.cover, 0) + ' दिन')) + '</td></tr>').join('') + '</tbody></table></div>'
+        : '<div class="card"><p>' + T('Add a stock_left column to your file to see when items will run out.', 'माल कब ख़त्म होगा यह देखने के लिए फ़ाइल में stock_left कॉलम जोड़ें।') + '</p></div>') +
+      '<div class="card" style="margin-top:14px"><h4>' + T('Your strongest day', 'आपका सबसे अच्छा दिन') + '</h4><p>' + T(esc(wds(m.weekday[best])) + ' is usually your best day, with about ' + inr(m.weekday[best].avg) + ' on average. Keep enough stock and help on that day.', esc(wds(m.weekday[best])) + ' आम तौर पर आपका सबसे अच्छा दिन है, औसतन लगभग ' + inr(m.weekday[best].avg) + '। उस दिन के लिए माल और मदद तैयार रखें।') + '</p></div>';
+  }
   function locCard(m) {
     if (!m.locations) return '';
     const L = m.locations;
@@ -633,7 +1166,7 @@
       rcpt(T('Profit', 'मुनाफ़ा'), k.hasCost ? inr(k.profit) : '—', p && k.hasCost ? delta(pctChange(k.profit, p.profit), lbl) : '<span class="small">' + (k.hasCost ? lbl : T('needs a unit_cost column', 'unit_cost कॉलम चाहिए')) + '</span>') +
       rcpt(T('Margin', 'मार्जिन'), k.margin !== null ? k.margin.toFixed(1) + '%' : '—', p && k.margin !== null && p.margin !== null ? '<span class="small">' + T('was ' + p.margin.toFixed(1) + '% before', 'पहले ' + p.margin.toFixed(1) + '% था') + '</span>' : '') +
       rcpt(T('Orders · avg order', 'ऑर्डर · औसत ऑर्डर'), fmt(k.orders, 0) + ' · ' + inr(k.aov), p ? delta(pctChange(k.orders, p.orders), lbl) : '') +
-      '</div>' + forecastHtml(m) +
+      '</div>' +
       '<div class="grid g2" style="margin-top:20px">' +
       '<div class="card"><h4>' + T('Weekly revenue and profit', 'हफ़्ते की बिक्री और मुनाफ़ा') + ' <span class="small">' + T('(complete weeks only)', '(सिर्फ़ पूरे हफ़्ते)') + '</span></h4><div class="chart-box"><canvas id="chWeekly" aria-label="' + T('Weekly revenue and profit line chart', 'हफ़्ते की बिक्री और मुनाफ़े का चार्ट') + '" role="img"></canvas></div></div>' +
       '<div class="card"><h4>' + T('Top products by revenue', 'सबसे ज़्यादा बिक्री वाले प्रोडक्ट') + '</h4><div class="chart-box"><canvas id="chTop" aria-label="' + T('Top products bar chart', 'टॉप प्रोडक्ट का चार्ट') + '" role="img"></canvas></div></div>' +
@@ -646,6 +1179,8 @@
       rows.map((r) => '<tr><td>' + esc(r.product) + '</td><td>' + fmt(r.units, 0) + '</td><td>' + inr(r.rev) + '</td><td>' + fmt(r.u30, 0) + '</td><td>' + (r.stock !== null ? fmt(r.stock, 0) : '—') + '</td><td>' + stockCell(r) + '</td></tr>').join('') +
       '</tbody></table></div>';
 
+    if (AN.v === 'predictive') { $('#panel-numbers').innerHTML = anHead() + aiCard('predict') + predictiveHtml(m); return; }
+    $('#panel-numbers').innerHTML = anHead() + periodHtml(m) + aiCard('numbers') + $('#panel-numbers').innerHTML;
     if (typeof Chart === 'undefined') return;
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
     const dark = document.documentElement.getAttribute('data-theme') === 'dark', css = getComputedStyle(document.documentElement);
@@ -653,6 +1188,7 @@
     const green = dark ? '#5FCDB0' : '#0F5C4D', gold = dark ? '#F2B14F' : '#F2A93B', saffron = dark ? '#FF9D63' : '#E8782A', sand = dark ? '#4A5F57' : '#EBD9B4', grid = css.getPropertyValue('--line2').trim() || '#EFE4CB';
     const common = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } };
     const rupee = { ticks: { callback: (v) => '₹' + Number(v).toLocaleString('en-IN') }, grid: { color: grid } };
+    periodChart(green, saffron, grid);
     charts.push(new Chart($('#chWeekly'), { type: 'line', data: { labels: m.weekly.map((w) => w.label), datasets: [{ label: T('Revenue', 'बिक्री'), data: m.weekly.map((w) => Math.round(w.rev)), borderColor: green, backgroundColor: green, tension: .3, pointRadius: 3, borderWidth: 3 }, { label: T('Profit', 'मुनाफ़ा'), data: m.weekly.map((w) => (w.profit === null ? null : Math.round(w.profit))), borderColor: gold, backgroundColor: gold, tension: .3, pointRadius: 3, borderWidth: 3 }] }, options: Object.assign({}, common, { plugins: { legend: { display: true, position: 'bottom' } }, scales: { y: rupee } }) }));
     const top = rows.slice(0, 8);
     charts.push(new Chart($('#chTop'), { type: 'bar', data: { labels: top.map((r) => r.product), datasets: [{ data: top.map((r) => Math.round(r.rev)), backgroundColor: top.map((_, i) => (i === 0 ? saffron : green)), borderRadius: 8 }] }, options: Object.assign({}, common, { indexAxis: 'y', scales: { x: { grid: { color: grid }, ticks: { maxTicksLimit: 4, callback: rupee.ticks.callback } } } }) }));
@@ -677,8 +1213,8 @@
     ];
     const li = (a) => '<li><span>' + esc(a[0]) + '</span><strong>' + a[1] + '</strong></li>';
     const nm = c.excluded.length;
-    $('#panel-health').innerHTML =
-      '<div class="btnrow" style="margin:6px 0 12px"><button type="button" class="btn btn-primary btn-sm" data-act="exp">' + T('Download cleaned CSV', 'साफ़ की हुई CSV डाउनलोड करें') + '</button><button type="button" class="btn btn-ghost btn-sm" data-act="expleft">' + T('Download rows left out', 'छोड़ी गई लाइनें डाउनलोड करें') + '</button></div>' +
+    $('#panel-health').innerHTML = aiCard('health') +
+      '<div class="btnrow" style="margin:6px 0 12px"><button type="button" class="btn btn-primary btn-sm" data-act="exp">' + T('Download cleaned CSV', 'साफ़ की हुई CSV डाउनलोड करें') + '</button> <button type="button" class="btn btn-ghost btn-sm" data-act="expx">' + T('Download cleaned Excel', 'साफ़ की हुई Excel डाउनलोड करें') + '</button><button type="button" class="btn btn-ghost btn-sm" data-act="expleft">' + T('Download rows left out', 'छोड़ी गई लाइनें डाउनलोड करें') + '</button></div>' +
       '<div class="grid g2">' +
       '<div class="card"><h4>' + T('Data check result', 'डेटा जाँच का नतीजा') + '</h4><div class="stampbox"><div class="stamp"><div><b>' + c.healthAfter + '%</b><span>' + T('Data checked', 'डेटा जाँचा') + '</span></div></div>' +
       '<div class="scorebars">' + sb(T('As uploaded', 'जैसा डाला था'), c.healthBefore) + sb(T('After safe fixes', 'सुरक्षित सुधार के बाद'), c.healthAfter) + '</div></div>' +
@@ -694,9 +1230,12 @@
       '</tbody></table></div>';
   }
 
+  function closeMore() { const mm = $('#moreMenu'); if (mm && !mm.hidden) { mm.hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false'); } }
   function showTab(name) {
     $$('.tab').forEach((t) => t.classList.toggle('is-on', t.dataset.tab === name));
-    ['week', 'numbers', 'health', 'orders', 'khata', 'messages', 'feedback', 'market', 'profile', 'about'].forEach((n) => { $('#panel-' + n).hidden = n !== name; });
+    const inMore = !!$('#moreMenu [data-tab="' + name + '"]');
+    $('#moreBtn').classList.toggle('is-on', inMore); closeMore();
+    ['week', 'festival', 'marketing', 'calendar', 'numbers', 'health', 'orders', 'khata', 'messages', 'feedback', 'market', 'profile', 'about'].forEach((n) => { $('#panel-' + n).hidden = n !== name; });
   }
 
   /* ---------------- chat (grounded in the data) ---------------- */
@@ -721,12 +1260,14 @@
     const d = cur(), m = d.m;
     const prods = Array.from(m.products.values());
     return {
-      business: cfg().en, feedback: feedbackSummary(), data: d.name, range: m.rangeLabel, last30: m.periodLabel,
+      business: cfg().en, data_quality: (function () { const c = d.clean, st = c.stats; return { rows_in_file: st.total, rows_used: c.used.length, dates_or_names_fixed: st.dateFixed + st.nameFixed, duplicates_removed: st.duplicates, rows_left_out: c.excluded.length - st.duplicates }; })(), feedback: feedbackSummary(), data: d.name, range: m.rangeLabel, last30: m.periodLabel,
       revenue_last30: Math.round(m.k30.rev), revenue_prev30: m.hasPrev ? Math.round(m.k60.rev) : null,
       profit_last30: m.k30.hasCost ? Math.round(m.k30.profit) : null, margin_pct_last30: m.k30.margin !== null ? +m.k30.margin.toFixed(1) : null,
       revenue_all: Math.round(m.all.rev),
       products: prods.sort((a, b) => b.rev - a.rev).slice(0, 15).map((p) => ({ name: p.product, revenue: Math.round(p.rev), units: p.units, units_last30: p.u30, stock: p.stock, days_of_stock: p.cover !== null ? +p.cover.toFixed(1) : null })),
       locations: m.locations ? m.locations.slice(0, 6).map((x) => ({ name: x.name, revenue: Math.round(x.rev), share_pct: +x.share.toFixed(1) })) : undefined,
+      period_view: (function () { const pd = periodData(m), f = (x) => (x ? { sales: Math.round(x.rev), profit: x.hasCost ? Math.round(x.profit) : null, orders: x.orders, units: x.units } : null); return { period: PER[pd.key][0], from: dayIso(pd.from), to: dayIso(pd.to), this_period: f(pd.k), period_before: f(pd.p), top_products: pd.k.top.slice(0, 5).map((x) => ({ name: x[0], sales: Math.round(x[1]) })) }; })(),
+      next_month_outlook: mkOutlook(m).slice(0, 10).map((o) => ({ name: o.p.product, units_this_month: o.p.u30, units_month_before: o.p.u60, estimated_units_next_month: Math.round(o.next), trend: o.dir })),
       suggested_actions: buildActions(m).map((a) => a.title + ' — ' + a.why),
       next7_estimate: (function () { const f = forecast(m); return f ? { likely_revenue: Math.round(f.mean), low: Math.round(f.lo), high: Math.round(f.hi), note: 'estimate from the average of the last 4 weeks' } : null; })(),
     };
@@ -960,7 +1501,7 @@
       '<label class="field">' + T('Pay by (optional)', 'कब तक देना है') + '<input name="due" type="date"></label>' +
       '<label class="field">' + T('Note (optional)', 'नोट (ज़रूरी नहीं)') + '<input name="note" maxlength="80"></label>' +
       '<button class="btn btn-primary btn-sm" type="submit">' + T('Add', 'जोड़ें') + '</button></div></form></div>' +
-      '<div class="card" style="margin-top:14px"><h4>' + T('Get paid by UPI', 'UPI से पैसे लें') + '</h4><div class="frow"><label class="field">' + T('Your UPI ID', 'आपकी UPI ID') + '<input id="upiIn" maxlength="70" placeholder="name@bank" value="' + esc(upiId()) + '"></label><label class="field">' + T('Your shop name', 'आपकी दुकान का नाम') + '<input id="shopIn" maxlength="60" value="' + esc(shopName()) + '"></label><button class="btn btn-ghost btn-sm" type="button" data-act="saveupi">' + T('Save', 'सेव करें') + '</button></div>' +
+      '<div class="card" style="margin-top:14px"><h4>' + T('Get paid by UPI', 'UPI से पैसे लें') + '</h4><div class="explain"><b>' + T('What is this?', 'यह क्या है?') + '</b> ' + T('Type your own UPI ID once (like name@bank). Then for any customer who owes you money, press "UPI QR" in the list. A QR code with the pending amount appears. The customer scans it with any UPI app and pays you directly.', 'अपनी UPI ID (जैसे name@bank) एक बार लिखें। फिर जिस ग्राहक पर उधारी है, लिस्ट में "UPI QR" दबाएँ। बाक़ी रक़म के साथ एक QR आएगा। ग्राहक किसी भी UPI ऐप से स्कैन करके सीधे आपको पैसे देता है।') + '</div><div class="frow"><label class="field">' + T('Your UPI ID', 'आपकी UPI ID') + '<input id="upiIn" maxlength="70" placeholder="name@bank" value="' + esc(upiId()) + '"></label><label class="field">' + T('Your shop name', 'आपकी दुकान का नाम') + '<input id="shopIn" maxlength="60" value="' + esc(shopName()) + '"></label><button class="btn btn-ghost btn-sm" type="button" data-act="saveupi">' + T('Save', 'सेव करें') + '</button></div>' +
       '<p class="hint">' + T('The money goes straight from the customer to your account. StoreScope never touches it and cannot see whether a payment arrived, so mark it received yourself after you check your UPI app.', 'पैसा सीधे ग्राहक से आपके खाते में जाता है। StoreScope इसे छूता नहीं और यह नहीं देख सकता कि पैसा आया या नहीं, इसलिए अपना UPI ऐप देखकर ख़ुद "मिल गया" लिखें।') + '</p>' +
       (qrE ? '<div class="qrbox">' + (goodUpi(upiId()) ? '<div>' + qrSvg(upiLink(pending(qrE), 'Khata ' + qrE.name)) + '</div><div><b>' + esc(qrE.name) + ' · ' + inr(pending(qrE)) + '</b><p class="hint">' + T('Ask the customer to scan with any UPI app.', 'ग्राहक से किसी भी UPI ऐप से स्कैन करने को कहें।') + '</p><button class="btn btn-ghost btn-sm" type="button" data-act="closeqr">' + T('Close', 'बंद करें') + '</button></div>' : '<p class="error">' + T('Save a valid UPI ID first (like name@bank).', 'पहले सही UPI ID सेव करें (जैसे name@bank)।') + '</p>') + '</div>' : '') + '</div>' +
       '<div class="card" style="margin-top:14px"><h4>' + T('Pending entries', 'बाक़ी एंट्री') + '</h4>' +
@@ -1103,6 +1644,35 @@
     const rows = d.clean.used.map((r) => [dayIso(r.day), r.invoice, r.product, r.category, r.qty, r.price, r.cost === null ? '' : r.cost, r.stock === null ? '' : r.stock].map(csvCell).join(','));
     download('storescope-cleaned-' + todayIso() + '.csv', [head.join(',')].concat(rows).join('\n'));
   }
+  function crc32(u8) { let c, crc = -1; for (let i = 0; i < u8.length; i++) { c = (crc ^ u8[i]) & 255; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ -1) >>> 0; }
+  function makeZip(files) {
+    const enc = new TextEncoder(), chunks = [], central = []; let off = 0;
+    const u16 = (n) => [n & 255, (n >> 8) & 255], u32 = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+    files.forEach(([name, text]) => {
+      const nb = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+      const head = Uint8Array.from([0x50, 0x4b, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0, ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nb.length), 0, 0]);
+      chunks.push(head, nb, data);
+      central.push(Uint8Array.from([0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0, ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nb.length), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(off)]), nb);
+      off += head.length + nb.length + data.length;
+    });
+    const csize = central.reduce((a, x) => a + x.length, 0);
+    const end = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(csize), ...u32(off), 0, 0]);
+    return new Blob(chunks.concat(central, [end]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  function exportCleanedXlsx() {
+    const d = cur(), head = ['date', 'invoice_no', 'product', 'category', 'quantity', 'unit_price', 'unit_cost', 'stock_left'];
+    const x = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+    const cell = (v, col, row) => { const ref = String.fromCharCode(65 + col) + row; return typeof v === 'number' && isFinite(v) ? '<c r="' + ref + '"><v>' + v + '</v></c>' : v === '' || v === null ? '' : '<c r="' + ref + '" t="inlineStr"><is><t>' + x(v) + '</t></is></c>'; };
+    const data = [head].concat(d.clean.used.map((r) => [dayIso(r.day), r.invoice, r.product, r.category, r.qty, r.price, r.cost === null ? '' : r.cost, r.stock === null ? '' : r.stock]));
+    const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + data.map((row, i) => '<row r="' + (i + 1) + '">' + row.map((v, j) => cell(v, j, i + 1)).join('') + '</row>').join('') + '</sheetData></worksheet>';
+    const blob = makeZip([
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Cleaned data" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+      ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
+      ['xl/worksheets/sheet1.xml', sheet]]);
+    const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = 'storescope-cleaned-' + todayIso() + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
   function exportLeftOut() {
     const d = cur(), rows = d.clean.excluded.map((x) => [x.row, x.reason[0], x.raw.date, x.raw.product, x.raw.quantity, x.raw.unit_price].map(csvCell).join(','));
     download('storescope-rows-left-out-' + todayIso() + '.csv', ['row,reason,date,product,quantity,unit_price'].concat(rows).join('\n'));
@@ -1123,14 +1693,14 @@
   }
   function reportOptions() {
     const sel = $('#reportPeriod'); if (!sel) return;
-    sel.innerHTML = [['daily', 'Daily report', 'रोज़ की रिपोर्ट'], ['weekly', 'Weekly report', 'हफ़्ते की रिपोर्ट'], ['monthly', 'Monthly report', 'महीने की रिपोर्ट']].map((o) => '<option value="' + o[0] + '"' + (RP.v === o[0] ? ' selected' : '') + '>' + T(o[1], o[2]) + '</option>').join('');
+    sel.innerHTML = [['daily', 'Daily report', 'रोज़ की रिपोर्ट'], ['weekly', 'Weekly report', 'हफ़्ते की रिपोर्ट'], ['monthly', 'Monthly report', 'महीने की रिपोर्ट'], ['yearly', 'Yearly report', 'साल की रिपोर्ट']].map((o) => '<option value="' + o[0] + '"' + (RP.v === o[0] ? ' selected' : '') + '>' + T(o[1], o[2]) + '</option>').join('');
   }
   function buildReport() {
-    const d = cur(), m = d.m, per = RP.v, len = per === 'daily' ? 1 : per === 'weekly' ? 7 : 30, rows = d.clean.used;
-    const to = m.maxDay, from = to - len + 1, pTo = from - 1, pFrom = pTo - len + 1;
+    const d = cur(), m = d.m, per = RP.v, len = per === 'daily' ? 1 : per === 'weekly' ? 7 : per === 'yearly' ? 365 : 30, rows = d.clean.used;
+    const to = m.maxDay, from = Math.max(to - len + 1, m.minDay), pTo = from - 1, pFrom = pTo - len + 1;
     const k = rangeK(rows, from, to), p = pFrom >= m.minDay ? rangeK(rows, pFrom, pTo) : null;
     const plabel = len === 1 ? dayLabel(to) : dayLabel(from) + ' – ' + dayLabel(to);
-    const rtitle = per === 'daily' ? T('Daily report', 'रोज़ की रिपोर्ट') : per === 'weekly' ? T('Weekly report', 'हफ़्ते की रिपोर्ट') : T('Monthly report', 'महीने की रिपोर्ट');
+    const rtitle = per === 'daily' ? T('Daily report', 'रोज़ की रिपोर्ट') : per === 'weekly' ? T('Weekly report', 'हफ़्ते की रिपोर्ट') : per === 'yearly' ? T('Yearly report', 'साल की रिपोर्ट') : T('Monthly report', 'महीने की रिपोर्ट');
     const topHtml = k.top.length ? '<h2>' + T('Top products in this period', 'इस दौरान सबसे ऊपर प्रोडक्ट') + '</h2><table><tr><th>' + T('Product', 'प्रोडक्ट') + '</th><th>' + T('Revenue', 'बिक्री') + '</th></tr>' + k.top.map((x) => '<tr><td>' + esc(x[0]) + '</td><td>' + inr(x[1]) + '</td></tr>').join('') + '</table>' : '<p>' + T('No sales in this period.', 'इस दौरान कोई बिक्री नहीं।') + '</p>';
     const locHtml = m.locations ? '<h2>' + T('Sales by location (whole file)', 'जगह के हिसाब से बिक्री (पूरी फ़ाइल)') + '</h2><table><tr><th>' + T('Location', 'जगह') + '</th><th>' + T('Revenue', 'बिक्री') + '</th><th>' + T('Share', 'हिस्सा') + '</th></tr>' + m.locations.slice(0, 6).map((x) => '<tr><td>' + esc(x.name) + '</td><td>' + inr(x.rev) + '</td><td>' + x.share.toFixed(1) + '%</td></tr>').join('') + '</table>' : '';
     const acts = buildActions(m).slice(0, 8), ord = orderRows(m), kh = khList().filter((e) => pending(e) > 0), today = todayIso();
@@ -1140,7 +1710,7 @@
     $('#printReport').innerHTML =
       '<h1>' + esc(shopName() || 'StoreScope') + ' · ' + rtitle + '</h1><div class="pm">' + fmtDate(today) + ' · ' + esc(T(cfg().en, cfg().hi)) + ' · ' + esc(dname(d)) + ' · ' + esc(m.rangeLabel) + '</div>' +
       (function () { const pf = profile(), bits = [pf.gstin ? 'GSTIN ' + pf.gstin : '', pf.city, pf.phone ? T('Phone ', 'फ़ोन ') + pf.phone : '', pf.address].filter(Boolean); return bits.length ? '<div class="pm">' + bits.map(esc).join(' · ') + '</div>' : ''; })() +
-      '<h2>' + T('Key numbers', 'मुख्य आँकड़े') + ' ' + '(' + esc(plabel) + (p ? T(', compared with the ' + (len === 1 ? 'day' : len + ' days') + ' before', ', इससे पहले के ' + (len === 1 ? 'दिन' : len + ' दिन') + ' से तुलना') : '') + ')' + '</h2><table>' +
+      '<h2>' + T('Key numbers', 'मुख्य आँकड़े') + ' ' + '(' + esc(plabel) + (p ? T(', compared with the ' + (len === 1 ? 'day' : (to - from + 1) + ' days') + ' before', ', इससे पहले के ' + (len === 1 ? 'दिन' : len + ' दिन') + ' से तुलना') : '') + ')' + '</h2><table>' +
       tr(T('Revenue', 'बिक्री'), inr(k.rev) + ch(k.rev, p && p.rev)) + tr(T('Profit', 'मुनाफ़ा'), k.hasCost ? inr(k.profit) + ch(k.profit, p && p.profit) : '—') + tr(T('Margin', 'मार्जिन'), k.margin !== null ? k.margin.toFixed(1) + '%' : '—') + tr(T('Orders · average order', 'ऑर्डर · औसत ऑर्डर'), fmt(k.orders, 0) + ' · ' + inr(k.aov)) + '</table>' +
       topHtml + locHtml +
       '<h2>' + T('What to do next', 'आगे क्या करें') + '</h2>' + (acts.length ? '<table><tr><th>' + T('Priority', 'ज़रूरत') + '</th><th>' + T('Action', 'काम') + '</th></tr>' + acts.map((a) => tr(esc(T(PRIO[a.prio][0], PRIO[a.prio][1])), '<b>' + esc(a.title) + '</b><br>' + esc(a.why))).join('') + '</table>' : '<p>' + T('Nothing urgent.', 'कुछ ज़रूरी नहीं।') + '</p>') +
@@ -1206,8 +1776,9 @@
   }
   function renderFeedback() {
     const d = FB.data, pc = (n) => (d.n ? Math.round((n / d.n) * 100) : 0);
-    $('#panel-feedback').innerHTML =
+    $('#panel-feedback').innerHTML = (FB.data && FB.data.n ? aiCard('feedback') : '') +
       '<div class="section-title"><h3>' + T('Customer feedback', 'ग्राहकों की राय') + '</h3><span class="note-hand">' + T('counted by code', 'कोड से गिनी गई') + '</span></div>' +
+      '<div class="explain"><b>' + T('What is this?', 'यह क्या है?') + '</b> ' + T('Customers often leave reviews or comments (on Google, WhatsApp or a form). Put them in a CSV and upload it here. The app counts what customers like, what they complain about, and which topic comes up most, like price, quality or waiting time. This tab is optional.', 'ग्राहक अक्सर रिव्यू या कमेंट लिखते हैं (Google, WhatsApp या फ़ॉर्म पर)। उन्हें CSV में डालकर यहाँ अपलोड करें। ऐप गिनता है कि ग्राहकों को क्या पसंद है, किस बात की शिकायत है, और कौन सा विषय सबसे ज़्यादा आता है, जैसे दाम, क्वालिटी या इंतज़ार। यह टैब वैकल्पिक है।') + '</div>' +
       '<div class="card"><p>' + T('Upload a CSV with a column named <code>feedback</code> (or review / comment) and optionally <code>rating</code> (1 to 5). English and Hindi words work. Up to 3,000 rows, 1 MB.', 'एक CSV डालें जिसमें <code>feedback</code> (या review / comment) कॉलम हो, और चाहें तो <code>rating</code> (1 से 5)। English और हिन्दी शब्द चलते हैं। 3,000 लाइन और 1 MB तक।') + '</p>' +
       '<div class="btnrow"><label class="btn btn-primary btn-sm" for="fbFile" style="cursor:pointer">' + T('Choose feedback CSV', 'फ़ीडबैक CSV चुनें') + '</label><input id="fbFile" type="file" accept=".csv,text/csv" hidden><a class="btn btn-ghost btn-sm" href="data/sample_feedback.csv" download>' + T('Get a sample feedback CSV', 'नमूना फ़ीडबैक CSV लें') + '</a>' + (d ? '<button type="button" class="btn btn-ghost btn-sm" data-act="fbai">✨ ' + T('Explain with AI', 'AI से समझाएँ') + '</button>' : '') + '</div>' +
       (FB.error ? '<div class="error" role="alert" style="margin-top:10px">' + esc(FB.error) + '</div>' : '') + '</div>' +
@@ -1326,18 +1897,109 @@
   }
 
 
+
+
+  /* ---------------- the AI helper button can be dragged anywhere ---------------- */
+  (function fabDrag() {
+    const fab = $('#chatFab'), chat = $('#chat'); if (!fab || !chat) return;
+    let sx = 0, sy = 0, ox = 0, oy = 0, down = false, moved = false, justMoved = false;
+    const clamp = (x, y) => { const w = fab.offsetWidth, h = fab.offsetHeight; return [Math.max(6, Math.min(window.innerWidth - w - 6, x)), Math.max(6, Math.min(window.innerHeight - h - 6, y))]; };
+    const place = () => {
+      if (fab.style.left === '') return; chat.style.right = 'auto'; chat.style.bottom = 'auto';
+      const r = fab.getBoundingClientRect(), cw = Math.min(410, window.innerWidth - 24), ch = Math.min(540, window.innerHeight - 156);
+      const x = Math.max(8, Math.min(window.innerWidth - cw - 8, r.right - cw)); let y = r.top > window.innerHeight / 2 ? r.top - ch - 10 : r.bottom + 10;
+      y = Math.max(8, Math.min(window.innerHeight - ch - 8, y)); chat.style.left = x + 'px'; chat.style.top = y + 'px';
+    };
+    const setPos = (x, y) => { const p = clamp(x, y); fab.style.left = p[0] + 'px'; fab.style.top = p[1] + 'px'; fab.style.right = 'auto'; fab.style.bottom = 'auto'; place(); };
+    const saved = store.get('storescope.fab'); if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') setTimeout(() => setPos(Math.min(saved.x, window.innerWidth - 100), Math.min(saved.y, window.innerHeight - 60)), 0);
+    fab.style.touchAction = 'none'; fab.style.cursor = 'grab';
+    fab.addEventListener('pointerdown', (e) => { if (e.button > 0) return; const r = fab.getBoundingClientRect(); sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top; down = true; moved = false; try { fab.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } });
+    fab.addEventListener('pointermove', (e) => { if (!down) return; const dx = e.clientX - sx, dy = e.clientY - sy; if (!moved && Math.hypot(dx, dy) < 6) return; moved = true; fab.style.cursor = 'grabbing'; setPos(ox + dx, oy + dy); });
+    const end = () => { if (!down) return; down = false; fab.style.cursor = 'grab'; if (moved) { justMoved = true; setTimeout(() => { justMoved = false; }, 350); const r = fab.getBoundingClientRect(); store.set('storescope.fab', { x: Math.round(r.left), y: Math.round(r.top) }); } };
+    fab.addEventListener('pointerup', end); fab.addEventListener('pointercancel', end);
+    document.addEventListener('click', (e) => { if (justMoved && e.target.closest && e.target.closest('#chatFab')) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    fab.addEventListener('click', () => setTimeout(place, 0));
+    fab.addEventListener('keydown', (e) => { if (!e.shiftKey || !/^Arrow/.test(e.key)) return; e.preventDefault(); const r = fab.getBoundingClientRect(), d = 24; setPos(r.left + (e.key === 'ArrowRight' ? d : e.key === 'ArrowLeft' ? -d : 0), r.top + (e.key === 'ArrowDown' ? d : e.key === 'ArrowUp' ? -d : 0)); const q = fab.getBoundingClientRect(); store.set('storescope.fab', { x: Math.round(q.left), y: Math.round(q.top) }); });
+    window.addEventListener('resize', () => { if (fab.style.left !== '') { const r = fab.getBoundingClientRect(); setPos(r.left, r.top); } });
+  })();
+  (function sizeHdr() { const set = () => { const h = document.querySelector('.shopfront'); if (h) document.documentElement.style.setProperty('--hdr', h.offsetHeight + 'px'); }; set(); window.addEventListener('resize', set); window.addEventListener('load', set); setTimeout(set, 600); document.addEventListener('click', () => setTimeout(set, 50)); })();
+
+  /* ---------------- hover tips: what each button or tab is for ---------------- */
+  const TIPS = [
+    ['[data-tab="week"]', 'Our recommendations for this week: what to restock, what to push and what to do next, as a short to-do list.', 'इस हफ़्ते के सुझाव: क्या मँगाना है, क्या बेचना है और क्या करना है, छोटी काम की लिस्ट में।'],
+    ['[data-tab="festival"]', 'The next festivals and ideas to sell more, matched with what is on your shelf.', 'अगले त्योहार और ज़्यादा बेचने के आइडिया, आपकी दुकान के माल के हिसाब से।'],
+    ['[data-tab="calendar"]', 'Plan messages and emails by date. You get a reminder, check it once and send it with one tap.', 'तारीख़ के हिसाब से संदेश और ईमेल तय करें। रिमाइंडर आता है, एक बार देखकर एक टैप में भेजें।'],
+    ['[data-ap]', 'Switch the analysis between day, week, month and year.', 'विश्लेषण को दिन, हफ़्ते, महीने या साल के हिसाब से बदलें।'],
+    ['[data-tab="marketing"]', 'Make posts and images for social media, see what may sell next month, and plan what to post each day.', 'सोशल मीडिया के लिए पोस्ट और इमेज बनाएँ, देखें अगले महीने क्या बिक सकता है, और रोज़ क्या पोस्ट करना है प्लान करें।'],
+    ['[data-mk="post"]', 'Write a caption and make a picture for your post. You can add your own text.', 'पोस्ट के लिए कैप्शन और तस्वीर बनाएँ। आप अपना टेक्स्ट भी जोड़ सकते हैं।'],
+    ['[data-mk="next"]', 'Shows what may sell more or less next month, and what may grow your profit. An estimate, not a promise.', 'दिखाता है कि अगले महीने क्या ज़्यादा या कम बिक सकता है और मुनाफ़ा क्या बढ़ा सकता है। अंदाज़ा है, वादा नहीं।'],
+    ['[data-mk="plan"]', 'A 7-day plan of what to post and when. You can edit it and tick what you posted.', '7 दिन का प्लान: क्या और कब पोस्ट करें। आप बदल सकते हैं और पोस्ट किए पर टिक कर सकते हैं।'],
+    ['[data-tab="numbers"]', 'Your sales numbers and charts. Switch between what already happened and what may happen next.', 'आपकी बिक्री के आँकड़े और चार्ट। जो हो चुका और जो आगे हो सकता है, दोनों देख सकते हैं।'],
+    ['[data-tab="orders"]', 'Your restock list: what to order from suppliers and how much.', 'माल मँगाने की लिस्ट: सप्लायर से क्या और कितना मँगाना है।'],
+    ['[data-tab="khata"]', 'Your credit book. Note who owes you money and show a UPI QR to collect it.', 'आपकी उधारी की बही। किसने कितना देना है लिखें और पैसे लेने के लिए UPI QR दिखाएँ।'],
+    ['#moreBtn', 'More sections: data cleaning, WhatsApp, customer feedback, market prices, your shop and info.', 'और हिस्से: डेटा सफ़ाई, WhatsApp, ग्राहक की राय, बाज़ार भाव, आपकी दुकान और जानकारी।'],
+    ['[data-tab="health"]', 'Shows how your file was cleaned: what was fixed and what was left out. Open this to trust your numbers.', 'दिखाता है कि आपकी फ़ाइल कैसे साफ़ हुई: क्या ठीक हुआ और क्या छोड़ा गया। आँकड़ों पर भरोसा करने के लिए यहाँ देखें।'],
+    ['[data-tab="messages"]', 'Ready-made WhatsApp messages for offers and payment reminders. You check and send them yourself.', 'ऑफ़र और पैसे की याद दिलाने के लिए तैयार WhatsApp संदेश। आप ख़ुद देखकर भेजते हैं।'],
+    ['[data-tab="feedback"]', 'Upload customer reviews. The app shows what customers like and what they complain about.', 'ग्राहकों के रिव्यू अपलोड करें। ऐप दिखाता है कि उन्हें क्या पसंद है और किस बात की शिकायत है।'],
+    ['[data-tab="market"]', 'Market price news, and an AI price check for different places.', 'बाज़ार भाव की ख़बरें, और अलग-अलग जगहों के भाव की AI जाँच।'],
+    ['[data-tab="profile"]', 'Your shop details, team members and data settings. You can delete your online profile here.', 'आपकी दुकान की जानकारी, टीम के सदस्य और डेटा की सेटिंग। यहाँ से आप अपनी ऑनलाइन प्रोफ़ाइल हटा सकते हैं।'],
+    ['[data-tab="about"]', 'Questions and answers about StoreScope, security, and how it compares with other apps.', 'StoreScope के बारे में सवाल-जवाब, सुरक्षा, और दूसरे ऐप से तुलना।'],
+    ['#langEn', 'Show the app in English.', 'ऐप अंग्रेज़ी में दिखाएँ।'], ['#langHi', 'Show the app in Hindi.', 'ऐप हिंदी में दिखाएँ।'],
+    ['#bizType', 'Choose your type of shop. Tips and ideas change to match it.', 'अपनी दुकान का प्रकार चुनें। सुझाव और आइडिया उसी के हिसाब से बदलते हैं।'],
+    ['#themeBtn', 'Switch between light and dark look.', 'हल्का और गहरा रंग बदलें।'],
+    ['#accountBtn', 'Sign in or out. You need to sign in to use your own file and the AI helper.', 'साइन इन या साइन आउट। अपनी फ़ाइल और AI हेल्पर के लिए साइन इन चाहिए।'],
+    ['#reportPeriod', 'Choose a daily, weekly, monthly or yearly report.', 'रोज़, हफ़्ते, महीने या साल की रिपोर्ट चुनें।'],
+    ['#printBtn', 'Opens the report you chose so you can print it or save it as a PDF.', 'चुनी हुई रिपोर्ट खोलता है ताकि आप प्रिंट करें या PDF बना लें।'],
+    ['#uploadBtnTop', 'Go back and upload a different sales file.', 'वापस जाकर दूसरी बिक्री की फ़ाइल डालें।'],
+    ['#listenBtn', 'Reads this page aloud.', 'यह पेज बोलकर सुनाता है।'],
+    ['#chatFab', 'Ask a question about your shop. It answers only from your own data.', 'अपनी दुकान के बारे में सवाल पूछें। जवाब सिर्फ़ आपके अपने डेटा से आते हैं।'],
+    ['#sampleBtn', 'Opens a made-up shop so you can see how the app works. No sign-in needed.', 'एक बनावटी दुकान खोलता है ताकि आप ऐप देख सकें। साइन इन नहीं चाहिए।'],
+    ['#welcomeSignIn', 'Sign in to use your own file and the AI helper.', 'अपनी फ़ाइल और AI हेल्पर के लिए साइन इन करें।'],
+    ['#drop', 'Choose your sales file here, or drop it on this box.', 'अपनी बिक्री की फ़ाइल यहाँ चुनें, या इस बॉक्स पर छोड़ें।'],
+    ['[data-an="normal"]', 'Shows what already happened: revenue, profit and best products.', 'जो हो चुका वह दिखाता है: बिक्री, मुनाफ़ा और सबसे अच्छे प्रोडक्ट।'],
+    ['[data-an="predictive"]', 'Estimates the next 7 days and when items will run out. Estimates, not promises.', 'अगले 7 दिन और माल कब ख़त्म होगा इसका अंदाज़ा। अंदाज़ा है, वादा नहीं।'],
+    ['[data-act="exp"]', 'Downloads your cleaned data as a CSV file.', 'आपका साफ़ किया हुआ डेटा CSV फ़ाइल में डाउनलोड करता है।'],
+    ['[data-act="expx"]', 'Downloads your cleaned data as an Excel file.', 'आपका साफ़ किया हुआ डेटा Excel फ़ाइल में डाउनलोड करता है।'],
+    ['#orderCopy', 'Copies the order list so you can paste it into WhatsApp for your supplier.', 'ऑर्डर की लिस्ट कॉपी करता है ताकि आप सप्लायर को WhatsApp में भेज सकें।'],
+    ['[data-showall]', 'Show or hide the rest of the to-do list.', 'काम की बाक़ी लिस्ट दिखाएँ या छिपाएँ।'],
+    ['[data-goto="health"]', 'Opens the data check so you can see what was fixed and what was left out.', 'डेटा जाँच खोलता है ताकि आप देखें क्या ठीक हुआ और क्या छोड़ा गया।'],
+  ];
+  function applyTips() {
+    TIPS.forEach((t) => $$(t[0]).forEach((el) => { el.dataset.tip = T(t[1], t[2]); if (el.hasAttribute('title')) el.removeAttribute('title'); }));
+  }
+  (function tipSetup() {
+    const tip = document.createElement('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.appendChild(tip);
+    let cur = null;
+    const show = (el) => {
+      if (!el || !el.dataset.tip) return; cur = el; tip.textContent = el.dataset.tip; tip.hidden = false;
+      const r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+      let x = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), window.innerWidth - tw - 8), y = r.bottom + 8;
+      if (window.innerWidth >= 1000 && el.closest('#tabs')) { x = r.right + 10; y = Math.max(8, Math.min(window.innerHeight - th - 8, r.top + r.height / 2 - th / 2)); }
+      if (y + th > window.innerHeight - 8) y = Math.max(8, r.top - th - 8);
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    };
+    const hide = () => { cur = null; tip.hidden = true; };
+    document.addEventListener('mouseover', (e) => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el); else if (cur) hide(); });
+    document.addEventListener('focusin', (e) => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el); });
+    document.addEventListener('focusout', hide); document.addEventListener('click', hide); document.addEventListener('scroll', hide, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  })();
+
   /* ---------------- about: questions and answers, security comparison ---------------- */
   const FAQ = [
     ['What is StoreScope?', 'StoreScope क्या है?', 'A website that helps small shop owners understand their sales and decide what to do next. You upload a sales file, it checks and cleans the data, shows the numbers, and gives a list of actions for the week.', 'एक वेबसाइट जो छोटे दुकानदारों को अपनी बिक्री समझने और आगे क्या करना है यह तय करने में मदद करती है। आप बिक्री की फ़ाइल डालते हैं, यह डेटा जाँचकर साफ़ करती है, आँकड़े दिखाती है और हफ़्ते के काम की लिस्ट देती है।'],
     ['Who is it for?', 'यह किसके लिए है?', 'Small businesses without an analyst: retail and grocery shops, bakeries, restaurants, pharmacies, clothing and electronics shops, salons and similar. Choose your business type at the top.', 'बिना एनालिस्ट वाले छोटे व्यापार: रिटेल और किराना दुकानें, बेकरी, रेस्टोरेंट, फ़ार्मेसी, कपड़े और इलेक्ट्रॉनिक्स की दुकानें, सैलून आदि। ऊपर से अपनी दुकान का प्रकार चुनें।'],
-    ['Which file can I upload?', 'कौन सी फ़ाइल डाल सकते हैं?', 'A CSV or Excel (.xlsx) file, up to 5 MB and 10,000 rows. It needs date, product, quantity and unit price. Unit cost, stock left, category, invoice number and a location or branch column are optional and unlock profit, stock advice and location analysis. If you add several files, the app asks whether to merge them or keep them separate.', 'CSV या Excel (.xlsx) फ़ाइल, 5 MB और 10,000 पंक्तियों तक। इसमें तारीख़, प्रोडक्ट, मात्रा और दाम चाहिए। लागत, बचा स्टॉक, कैटेगरी, बिल नंबर और जगह या ब्रांच का कॉलम वैकल्पिक है और इनसे मुनाफ़ा, स्टॉक की सलाह और जगह का विश्लेषण मिलता है। कई फ़ाइलें डालने पर ऐप पूछता है कि जोड़ें या अलग रखें।'],
+    ['How do I know my data was cleaned?', 'मुझे कैसे पता चले कि डेटा साफ़ हुआ?', 'A green bar at the top of Plan and Hisaab says how many rows were used, fixed, removed as duplicates or left out. Press "See what was cleaned" (or open Data Safai) to see every fix and the exact rows that were left out. Nothing is guessed: unclear rows are left out and listed.', 'Plan और हिसाब के ऊपर हरी पट्टी बताती है कि कितनी लाइनें इस्तेमाल हुईं, ठीक हुईं, दोहराई होने से हटीं या छोड़ी गईं। "देखें क्या साफ़ हुआ" दबाएँ (या डेटा सफ़ाई खोलें) और हर सुधार और छोड़ी हुई लाइनें देखें। अंदाज़ा कुछ नहीं लगाया जाता: साफ़ न समझ आने वाली लाइनें छोड़कर सूची में दिखाई जाती हैं।'],
+    ['What are Normal and Predictive analysis?', 'सामान्य और आगे के अंदाज़े वाला विश्लेषण क्या है?', 'On the Hisaab tab you can choose. Normal looks at sales that already happened: revenue, profit, best products. Predictive uses your past sales to estimate the next 7 days and when items will run out. Predictions are estimates, not promises.', 'हिसाब टैब में आप चुन सकते हैं। सामान्य उस बिक्री को देखता है जो हो चुकी है: बिक्री, मुनाफ़ा, सबसे अच्छे प्रोडक्ट। आगे का अंदाज़ा आपकी पिछली बिक्री से अगले 7 दिन और माल कब ख़त्म होगा यह बताता है। अंदाज़े वादे नहीं होते।'],
+    ['What is the Customer Feedback tab?', 'ग्राहक की राय वाला टैब क्या है?', 'It is optional. If you have customer reviews or comments (from Google, WhatsApp or a form), put them in a CSV and upload them. The app counts what customers like, what they complain about, and which topics come up most.', 'यह वैकल्पिक है। अगर आपके पास ग्राहकों के रिव्यू या कमेंट हैं (Google, WhatsApp या फ़ॉर्म से), तो उन्हें CSV में डालकर अपलोड करें। ऐप गिनता है कि ग्राहकों को क्या पसंद है, किसकी शिकायत है और कौन से विषय सबसे ज़्यादा आते हैं।'],
+    ['Which file can I upload?', 'कौन सी फ़ाइल डाल सकते हैं?', 'A CSV, Excel (.xlsx), TSV, TXT or JSON file, or a clear photo (JPG or PNG) of your sales sheet, up to 5 MB and 10,000 rows. A photo is read on your device and you check the text before it is used, because photos can be misread. It needs date, product, quantity and unit price. Unit cost, stock left, category, invoice number and a location or branch column are optional and unlock profit, stock advice and location analysis. If you add several files, the app asks whether to merge them or keep them separate.', 'CSV, Excel (.xlsx), TSV, TXT या JSON फ़ाइल, या बिक्री की शीट की साफ़ फ़ोटो (JPG या PNG), 5 MB और 10,000 पंक्तियों तक। फ़ोटो आपके डिवाइस पर पढ़ी जाती है और इस्तेमाल से पहले आप टेक्स्ट जाँचते हैं, क्योंकि फ़ोटो ग़लत पढ़ी जा सकती है। इसमें तारीख़, प्रोडक्ट, मात्रा और दाम चाहिए। लागत, बचा स्टॉक, कैटेगरी, बिल नंबर और जगह या ब्रांच का कॉलम वैकल्पिक है और इनसे मुनाफ़ा, स्टॉक की सलाह और जगह का विश्लेषण मिलता है। कई फ़ाइलें डालने पर ऐप पूछता है कि जोड़ें या अलग रखें।'],
     ['Where does my data go?', 'मेरा डेटा कहाँ जाता है?', 'Your sales file and khata stay in your own browser, on your device. They are not uploaded to our server. Only the shop profile and team list are stored online, and only if you sign in. The AI receives totals and product names, never customer names.', 'आपकी बिक्री की फ़ाइल और खाता आपके अपने ब्राउज़र में, आपके डिवाइस पर रहते हैं। ये हमारे सर्वर पर नहीं जाते। सिर्फ़ दुकान की प्रोफ़ाइल और टीम की सूची ऑनलाइन रहती है, और वह भी तभी जब आप साइन इन करें। AI को सिर्फ़ कुल आँकड़े और प्रोडक्ट के नाम मिलते हैं, ग्राहकों के नाम कभी नहीं।'],
     ['Does the AI do the calculations?', 'क्या AI हिसाब करता है?', 'No. Code does every calculation, so figures are exact. AI only explains numbers that code has already worked out, and drafts messages.', 'नहीं। हर हिसाब कोड करता है, इसलिए आँकड़े सटीक रहते हैं। AI सिर्फ़ उन आँकड़ों को समझाता है जो कोड निकाल चुका है, और संदेश के मसौदे बनाता है।'],
     ['Can the AI give a wrong number?', 'क्या AI ग़लत संख्या बता सकता है?', 'The app checks every figure in an AI answer against your data. If a figure does not match, the answer is held back and you see a safe message instead. Common questions are also answered by the app itself, with no AI. A green tag shows when every figure matched.', 'ऐप AI के जवाब की हर संख्या को आपके डेटा से मिलाता है। मेल न खाए तो जवाब रोक दिया जाता है और उसकी जगह सुरक्षित संदेश दिखता है। आम सवालों के जवाब ऐप ख़ुद देता है, बिना AI के। जब हर संख्या मेल खाए तो हरा निशान दिखता है।'],
     ['What can I ask the chatbot?', 'चैटबॉट से क्या पूछ सकते हैं?', 'Only questions about your business data: what sold most, why sales fell, what is running low, profit, the best day, where sales come from, and what to do this week. It refuses other topics such as weather or general knowledge.', 'सिर्फ़ अपने व्यापार के डेटा के सवाल: क्या सबसे ज़्यादा बिका, बिक्री क्यों गिरी, क्या कम बचा है, मुनाफ़ा, सबसे अच्छा दिन, बिक्री कहाँ से आती है, और इस हफ़्ते क्या करें। मौसम या सामान्य ज्ञान जैसे दूसरे विषयों से मना करता है।'],
     ['What is the to-do board?', 'काम की लिस्ट (to-do board) क्या है?', 'On the This week tab, the app turns its advice into cards: restock this item, put that slow item on offer, prepare for a festival. Each card shows the reason and numbers. You move cards between To do, Doing, Done and Skipped, and a bar shows your progress. Nothing happens automatically; you decide.', 'This week टैब पर ऐप अपनी सलाह को कार्ड बना देता है: यह माल मँगाओ, उस धीमे माल पर ऑफ़र दो, त्योहार की तैयारी करो। हर कार्ड में कारण और आँकड़े होते हैं। आप कार्ड को करना है, हो रहा है, हो गया और छोड़ा में खिसकाते हैं, और बार से प्रगति दिखती है। कुछ भी अपने आप नहीं होता, फ़ैसला आपका है।'],
     ['What are Khata and the UPI QR?', 'खाता और UPI QR क्या हैं?', 'Khata is a simple credit book: who owes how much and until when. For any pending amount you can show a UPI QR so the customer pays you directly. The app never touches the money. You can lock the khata with a passphrase.', 'खाता एक सीधी उधारी की बही है: किसे कितना देना है और कब तक। बाक़ी रक़म के लिए आप UPI QR दिखा सकते हैं ताकि ग्राहक सीधे आपको भुगतान करे। ऐप पैसे को छूता तक नहीं। खाते को पासफ़्रेज़ से लॉक कर सकते हैं।'],
-    ['Which reports can I get?', 'कौन सी रिपोर्ट मिल सकती हैं?', 'Daily, weekly and monthly reports. Pick one next to the Print / PDF button. Each shows revenue, profit, top products, what to do next, items to reorder and khata, compared with the previous day, week or 30 days.', 'रोज़, हफ़्ते और महीने की रिपोर्ट। Print / PDF बटन के पास से चुनें। हर रिपोर्ट में बिक्री, मुनाफ़ा, ऊपर के प्रोडक्ट, आगे क्या करें, मँगाने वाला माल और खाता होता है, पिछले दिन, हफ़्ते या 30 दिन से तुलना के साथ।'],
+    ['Which reports can I get?', 'कौन सी रिपोर्ट मिल सकती हैं?', 'Daily, weekly, monthly and yearly reports (the yearly one uses up to 12 months of your data). Pick one next to the Print / PDF button. Each shows revenue, profit, top products, what to do next, items to reorder and khata, compared with the previous day, week or 30 days.', 'रोज़, हफ़्ते, महीने और साल की रिपोर्ट (साल वाली में आपके 12 महीने तक का डेटा आता है)। Print / PDF बटन के पास से चुनें। हर रिपोर्ट में बिक्री, मुनाफ़ा, ऊपर के प्रोडक्ट, आगे क्या करें, मँगाने वाला माल और खाता होता है, पिछले दिन, हफ़्ते या 30 दिन से तुलना के साथ।'],
     ['Which languages work?', 'कौन सी भाषाएँ चलती हैं?', 'English and Hindi, for text and voice questions. Voice depends on your browser and works best in Chrome.', 'अंग्रेज़ी और हिंदी, लिखकर और बोलकर पूछने के लिए। बोलना आपके ब्राउज़र पर निर्भर है और Chrome में सबसे अच्छा चलता है।'],
     ['Why do I need to sign in?', 'साइन इन क्यों करना पड़ता है?', 'Anyone can try the sample shop. To analyse your own file and use the AI, you sign in. This keeps the AI from being used by the whole internet, and lets you keep a shop profile and add team members.', 'सैंपल दुकान कोई भी आज़मा सकता है। अपनी फ़ाइल का विश्लेषण और AI इस्तेमाल करने के लिए साइन इन चाहिए। इससे AI का दुरुपयोग रुकता है, और आप दुकान की प्रोफ़ाइल रख सकते हैं और टीम के सदस्य जोड़ सकते हैं।'],
     ['How do I delete my data?', 'अपना डेटा कैसे मिटाऊँ?', 'On the My shop tab, "Delete my online profile" removes your profile and team list. Reset clears the sales files and khata from this device. Your sign-in email is held by the sign-in service and the project admin removes it on request.', 'My shop टैब में "Delete my online profile" आपकी प्रोफ़ाइल और टीम की सूची हटा देता है। Reset इस डिवाइस से बिक्री की फ़ाइलें और खाता मिटा देता है। साइन-इन का ईमेल साइन-इन सेवा के पास रहता है और प्रोजेक्ट एडमिन माँगने पर हटाता है।'],
@@ -1355,14 +2017,34 @@
     ['Abuse and runaway cost', 'दुरुपयोग और बेक़ाबू ख़र्च', 'Often no limit.', 'अक्सर कोई सीमा नहीं।', 'Sign-in for AI, rate limits and a daily token limit.', 'AI के लिए साइन-इन, रेट लिमिट और रोज़ की token सीमा।'],
     ['Your control over your data', 'आपके डेटा पर आपका नियंत्रण', 'Deleting may need a support request.', 'हटाने के लिए सपोर्ट को कहना पड़ सकता है।', 'A "Delete my online profile" button, a retention note, a passphrase lock for the khata and a Reset button.', '"Delete my online profile" बटन, डेटा कितने समय रहता है इसका नोट, खाते का पासफ़्रेज़ लॉक और Reset बटन।'],
   ];
+  const COMP_H = ['StoreScope', 'Excel / Google Sheets', 'Billing and khata apps (like Vyapar, Khatabook)', 'Dashboard tools (like Power BI, Tableau)', 'General AI chat (like ChatGPT with a file)'];
+  const COMP_HH = ['StoreScope', 'Excel / Google Sheets', 'बिलिंग और खाता ऐप (जैसे Vyapar, Khatabook)', 'डैशबोर्ड टूल (जैसे Power BI, Tableau)', 'आम AI चैट (जैसे फ़ाइल के साथ ChatGPT)'];
+  const COMP = [
+    ['Skill needed', 'कौन सी जानकारी चाहिए', ['None. Answers in plain words, in Hindi too.', 'कुछ नहीं। सीधे शब्दों में जवाब, हिंदी में भी।'], ['Formulas and charts by hand.', 'फ़ॉर्मूला और चार्ट हाथ से।'], ['Low, but they mostly record bills and dues.', 'कम, पर ज़्यादातर बिल और उधारी दर्ज करते हैं।'], ['High: set-up and learning.', 'ज़्यादा: सेट-अप और सीखना।'], ['None, but you must ask good questions.', 'कुछ नहीं, पर अच्छे सवाल पूछने पड़ते हैं।']],
+    ['Cleans messy data', 'गड़बड़ डेटा साफ़ करता है', ['Yes, automatically, with a report of every fix.', 'हाँ, अपने आप, हर सुधार की रिपोर्ट के साथ।'], ['By hand.', 'हाथ से।'], ['Not their job.', 'यह उनका काम नहीं।'], ['Needs data preparation.', 'डेटा तैयार करना पड़ता है।'], ['Sometimes, with no report of what changed.', 'कभी-कभी, बदलाव की रिपोर्ट के बिना।']],
+    ['Tells you what to do this week', 'इस हफ़्ते क्या करें बताता है', ['Yes, a ranked to-do list with reasons.', 'हाँ, कारण के साथ काम की लिस्ट।'], ['No.', 'नहीं।'], ['Mostly no (reports and reminders).', 'ज़्यादातर नहीं (रिपोर्ट और याद दिलाना)।'], ['No (charts only).', 'नहीं (सिर्फ़ चार्ट)।'], ['Only if you ask.', 'सिर्फ़ पूछने पर।']],
+    ['Numbers are exact and checked', 'आँकड़े सटीक और जाँचे हुए', ['Code does the maths. Every figure in an AI answer is checked.', 'हिसाब कोड करता है। AI के जवाब की हर संख्या जाँची जाती है।'], ['Exact if your formulas are right.', 'फ़ॉर्मूले सही हों तो सटीक।'], ['Exact for what they record.', 'जो दर्ज करते हैं उसके लिए सटीक।'], ['Exact once set up correctly.', 'सही सेट-अप के बाद सटीक।'], ['The AI can make arithmetic mistakes.', 'AI हिसाब में ग़लती कर सकता है।']],
+    ['Khata and UPI QR', 'खाता और UPI QR', ['Simple khata with a UPI QR.', 'सरल खाता, UPI QR के साथ।'], ['No.', 'नहीं।'], ['Yes, this is their strength.', 'हाँ, यही उनकी ताक़त है।'], ['No.', 'नहीं।'], ['No.', 'नहीं।']],
+    ['Where your sales file goes', 'आपकी बिक्री की फ़ाइल कहाँ जाती है', ['Stays in your browser.', 'आपके ब्राउज़र में रहती है।'], ['Your own computer or your cloud account.', 'आपके कंप्यूटर या क्लाउड अकाउंट में।'], ['The company\'s cloud.', 'कंपनी के क्लाउड में।'], ['Depends on the tool.', 'टूल पर निर्भर।'], ['Uploaded to the AI company.', 'AI कंपनी को अपलोड होती है।']],
+  ];
   function renderAbout() {
     const el = $('#panel-about'); if (!el) return;
     el.innerHTML =
+      '<div class="why4">' + [
+        ['It shows its work', 'हिसाब दिखाता है', 'Tap "Show your work" on any number to see the steps and dates.', 'किसी भी संख्या पर "हिसाब देखें" दबाएँ, क़दम और तारीख़ें दिखेंगी।'],
+        ['It cleans without guessing', 'बिना अंदाज़े के सफ़ाई', 'Unclear rows are left out and listed, never invented.', 'जो साफ़ नहीं है उसे छोड़कर लिस्ट में दिखाया जाता है, गढ़ा नहीं जाता।'],
+        ['Made for Indian shops', 'भारतीय दुकानों के लिए', 'Rupees, festivals, Hindi, khata with UPI, WhatsApp drafts.', 'रुपये, त्योहार, हिंदी, UPI वाला खाता, WhatsApp संदेश।'],
+        ['Your data stays with you', 'आपका डेटा आपके पास', 'Your file is read in your browser, and the app works offline.', 'फ़ाइल आपके ब्राउज़र में पढ़ी जाती है, और ऐप बिना इंटरनेट भी चलता है।']
+      ].map((x) => '<div class="card why1"><h4>' + esc(T(x[0], x[1])) + '</h4><p>' + esc(T(x[2], x[3])) + '</p></div>').join('') + '</div>' +
       '<div class="section-title"><h3>' + T('About StoreScope: questions and answers', 'StoreScope के बारे में: सवाल और जवाब') + '</h3></div>' +
       '<div class="faq">' + FAQ.map((f) => '<details><summary>' + esc(T(f[0], f[1])) + '</summary><div class="ans"><p>' + esc(T(f[2], f[3])) + '</p></div></details>').join('') + '</div>' +
       '<div class="section-title" style="margin-top:22px"><h3>' + T('How StoreScope compares on security', 'सुरक्षा में StoreScope की तुलना') + '</h3></div>' +
       '<div class="card tablewrap cmpwrap"><table class="cmp"><thead><tr><th></th><th>' + T('A typical cloud analysing app', 'आम क्लाउड एनालिसिस ऐप') + '</th><th>StoreScope</th></tr></thead><tbody>' +
       CMP.map((r) => '<tr><td>' + esc(T(r[0], r[1])) + '</td><td>' + esc(T(r[2], r[3])) + '</td><td>' + esc(T(r[4], r[5])) + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<div class="section-title" style="margin-top:22px"><h3>' + T('How StoreScope compares with other tools', 'दूसरे टूल से StoreScope की तुलना') + '</h3></div>' +
+      '<div class="card tablewrap cmpwrap"><table class="cmp"><thead><tr><th></th>' + COMP_H.map((h, i) => '<th>' + esc(T(h, COMP_HH[i])) + '</th>').join('') + '</tr></thead><tbody>' +
+      COMP.map((r) => '<tr><td>' + esc(T(r[0], r[1])) + '</td>' + r.slice(2).map((c) => '<td>' + esc(T(c[0], c[1])) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
+      '<p class="hint" style="margin-top:10px">' + T('Based on what these kinds of tools commonly do, not a test of each product. Billing apps are better for invoices and GST bills, and dashboard tools for very large data. StoreScope is not a billing app: use it next to one by exporting your sales and uploading the file.', 'ये इस तरह के टूल की आम बातों पर आधारित है, हर प्रोडक्ट की जाँच पर नहीं। बिल और GST बिल के लिए बिलिंग ऐप बेहतर हैं, और बहुत बड़े डेटा के लिए डैशबोर्ड टूल। StoreScope बिलिंग ऐप नहीं है: उसके साथ इस्तेमाल करें, अपनी बिक्री निकालकर फ़ाइल यहाँ डालें।') + '</p>' +
       '<p class="hint" style="margin-top:10px">' + T('The left column describes what such apps commonly do, not a specific product. StoreScope has not had an independent security test yet.', 'बाएँ कॉलम में वह है जो ऐसे ऐप आम तौर पर करते हैं, किसी ख़ास प्रोडक्ट के बारे में नहीं। StoreScope का अभी कोई स्वतंत्र सुरक्षा परीक्षण नहीं हुआ है।') + '</p>';
   }
 
@@ -1777,7 +2459,16 @@
     $('#clearBtn').textContent = T('Cleared ✓', 'मिटा दिया ✓');
   });
   $('#datasetSelect').addEventListener('change', (e) => { state.active = +e.target.value; resetChat(); renderAll(); });
-  $$('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+  $$('.tab[data-tab]').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+  $('#moreBtn').addEventListener('click', (e) => { e.stopPropagation(); const mm = $('#moreMenu'); mm.hidden = !mm.hidden; if (!mm.hidden) { const r = $('#moreBtn').getBoundingClientRect(); mm.style.top = (r.bottom + 6) + 'px'; mm.style.left = Math.max(8, Math.min(r.left, window.innerWidth - mm.offsetWidth - 8)) + 'px'; mm.style.right = 'auto'; } $('#moreBtn').setAttribute('aria-expanded', String(!mm.hidden)); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.more')) closeMore(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(); });
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-goto]'); if (g) { showTab(g.dataset.goto); window.scrollTo(0, 0); return; }
+    const ap = e.target.closest('[data-ap]'); if (ap) { AN.p = ap.dataset.ap; killCharts(); renderNumbers(); applyTips(); return; }
+    const an = e.target.closest('[data-an]'); if (an) { AN.v = an.dataset.an; killCharts(); renderNumbers(); applyTips(); return; }
+    const sa = e.target.closest('[data-showall]'); if (sa) { AB.all = !AB.all; renderBoard(); }
+  });
   $$('.langbtn button').forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
   $('#chatFab').addEventListener('click', () => { const c = $('#chat'); c.hidden = !c.hidden; $('#chatFab').setAttribute('aria-expanded', String(!c.hidden)); if (!c.hidden) $('#chatInput').focus(); });
   $('#chatClose').addEventListener('click', () => { $('#chat').hidden = true; $('#chatFab').setAttribute('aria-expanded', 'false'); });
@@ -1798,7 +2489,7 @@
     if (state.datasets.length) { resetChat(); renderAll(); }
   });
   $('#printBtn').addEventListener('click', printReport);
-  $('#panel-health').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act === 'exp') exportCleaned(); if (b.dataset.act === 'expleft') exportLeftOut(); });
+  $('#panel-health').addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act === 'expx') exportCleanedXlsx(); if (b.dataset.act === 'exp') exportCleaned(); if (b.dataset.act === 'expleft') exportLeftOut(); });
   khataEvents(); messagesEvents(); feedbackEvents(); marketEvents(); agentEvents(); profileEvents(); setupMic();
   window.addEventListener('beforeprint', () => { if (state.datasets.length) buildReport(); });
   if ('serviceWorker' in navigator && /^https:|^http:\/\/(localhost|127\.0\.0\.1)/.test(location.href)) navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
