@@ -99,3 +99,8 @@ Known gaps: rate limits are per warm function instance; khata and sales data are
 - Reports can be daily, weekly or monthly. Figures come from the cleaned rows in code and were checked against an independent calculation.
 - An optional location or branch column gives a "where" breakdown. Location names are merged case-insensitively and shown as text only.
 - New About tab with an accordion of questions and answers (English and Hindi) and a security comparison. The comparison describes what such apps commonly do, not a named product.
+
+## v1.1 notes (meeting changes)
+- Photos (JPG/PNG) are read on the device with a bundled Tesseract.js (`lib/ocr/`). Nothing is uploaded. The owner must check the text before it is used.
+- CSP now also allows `'wasm-unsafe-eval'` (needed by the OCR engine), `worker-src 'self' blob:` and `img-src blob:`. Still no outside scripts.
+- New file types: TSV, TXT, JSON (parsed in the browser). Excel export of cleaned data is built in the browser.
